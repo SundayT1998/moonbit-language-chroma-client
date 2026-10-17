@@ -23,6 +23,7 @@ The reference for the shape of each call is chroma-go's `pkg/api/v2`
 | `GET /pre-flight-checks` | `Client.PreFlight` | `preflight`, `preflight_async` |
 | `GET /auth/identity` | `Client.GetIdentity` | `identity`, `identity_async` |
 | `GET /collections` (+ `?limit&offset`) | `Client.ListCollections` | `list_collections(limit~, offset~)` (+ `_async`) |
+| `POST /tenants/{tenant}/databases` | `Client.CreateDatabase` | `create_database`, `create_database_async` |
 | `POST /collections` | `Client.CreateCollection`, `Client.GetOrCreateCollection` | `create_collection`, `get_or_create_collection` (+ `_async`) |
 | `GET /collections/{id}` | `Client.GetCollection` | `get_collection`, `get_collection_async` |
 | `DELETE /collections/{id}` | `Client.DeleteCollection` | `delete_collection`, `delete_collection_async` |
@@ -81,7 +82,7 @@ once the endpoint's wire shape settles; "out of scope" entries are not.
 | --- | --- |
 | `POST /query` with `query_texts` | Chroma 1.x has **no server-side embedding**; the server rejects documents it would have to embed (422), so a `query_text` method could never succeed. Vectors come from your own embedding model — see `Record::with_embedding`. chroma-go hides this behind an embedding function; this client has no model to call. |
 | Tenant endpoints (`GET`/`POST /tenants`) | Multi-tenant administration is out of scope; tenant and database are config, not client operations. |
-| Database endpoints (`GET`/`POST`/`DELETE /tenants/{t}/databases`) | Same: out of scope. `Config::database` selects one. |
+| Database endpoints other than `POST` (`GET`, `DELETE /tenants/{t}/databases/{d}`) | Listing and dropping databases is administration; `create_database` exists only because a database is not created on demand, so writing into a fresh `Config::database` would otherwise fail with 400. |
 | `POST /reset` | Out of scope. It wipes the whole server, not one collection, and is disabled unless `ALLOW_RESET` is set; an accident here is not recoverable. |
 | `POST /collections/{id}/fork` and `GET /collections/{id}/fork_count` | Not implemented. Forking arrives with newer Chroma releases (and needs Chroma Cloud); it is tracked here until the request/response shape stabilises. |
 | `POST /collections/{id}/search` | Not implemented. chroma-go's newer `Collection.Search` (ranking expressions, grouping, read levels) is a larger API than `query`; `query_embeddings` covers nearest-neighbour search today. |

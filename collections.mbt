@@ -236,6 +236,27 @@ fn peek_body(limit : Int32, include_fields : Include) -> Json {
 pub const PEEK_LIMIT : Int32 = 100
 
 ///|
+/// Creates the database this client is configured for.
+///
+/// Chroma keeps tenants and databases as ordinary resources: a tenant is
+/// created on demand but a database is not, so writing into a database that
+/// does not exist answers 400. This is the one call a caller needs to prepare
+/// a namespace; a 409 means it already exists.
+///
+/// The async twin is `create_database_async`.
+pub fn[T : Transport] ChromaClient::create_database(
+  self : ChromaClient[T],
+) -> Unit raise ChromaError {
+  ignore(
+    self.send_json(
+      Post,
+      "tenants/" + encode_path_segment(self.config.tenant) + "/databases",
+      body=Json::object({ "name": Json::string(self.config.database) }),
+    ),
+  )
+}
+
+///|
 /// Clamps a peek limit into `1..=PEEK_LIMIT`.
 fn clamp_peek_limit(limit : Int32) -> Int32 {
   if limit < 1 {

@@ -12,6 +12,38 @@
 /// when `CHROMA_ENDPOINT` is set; these tests are what runs everywhere else.
 
 ///|
+async test "create_database_async posts {name} to the tenant's databases" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{}"),
+  ])
+  let client = ChromaClient::new(
+    transport,
+    config=Config::new(tenant="acme", database="notes"),
+  )
+  client.create_database_async()
+  let request = transport.last_request().unwrap()
+  assert_eq(request.verb, Post)
+  assert_eq(request.url, "http://localhost:8000/api/v2/tenants/acme/databases")
+  // The body names the database, not the collection: Chroma reads `name` and
+  // creates a database called `notes` under the tenant from the path.
+  assert_eq(request.body.unwrap(), "{\"name\":\"notes\"}")
+}
+
+///|
+async test "create_database_async surfaces a 409 from an existing database" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(409, "{\"error\":\"ChromaError\"}"),
+  ])
+  let client = ChromaClient::new(transport)
+  // Callers that treat "already there" as success match on the status, so the
+  // error has to keep it instead of being flattened into a Transport error.
+  assert_true(
+    try_async(() => client.create_database_async()) is Err(Api(error)) &&
+    error.status == 409,
+  )
+}
+
+///|
 async test "heartbeat_async reads the nanosecond envelope" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{\"nanosecond heartbeat\": 42}"),

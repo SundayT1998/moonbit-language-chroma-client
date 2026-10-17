@@ -336,6 +336,20 @@ pub async fn[T : AsyncTransport] ChromaClient::modify_collection_async(
 }
 
 ///|
+/// The async counterpart of `create_database`.
+pub async fn[T : AsyncTransport] ChromaClient::create_database_async(
+  self : ChromaClient[T],
+) -> Unit raise ChromaError {
+  ignore(
+    self.send_json_async(
+      Post,
+      "tenants/" + encode_path_segment(self.config.tenant) + "/databases",
+      body=Json::object({ "name": Json::string(self.config.database) }),
+    ),
+  )
+}
+
+///|
 /// The async counterpart of `resolve_collection_id`.
 async fn[T : AsyncTransport] ChromaClient::resolve_collection_id_async(
   self : ChromaClient[T],

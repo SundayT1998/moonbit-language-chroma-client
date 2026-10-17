@@ -125,6 +125,8 @@ pub fn[T : Transport] ChromaClient::count_collections(Self[T]) -> Int raise Chro
 pub async fn[T : AsyncTransport] ChromaClient::count_collections_async(Self[T]) -> Int raise ChromaError
 pub fn[T : Transport] ChromaClient::create_collection(Self[T], String, config? : CollectionConfig) -> Collection raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::create_collection_async(Self[T], String, config? : CollectionConfig) -> Collection raise ChromaError
+pub fn[T : Transport] ChromaClient::create_database(Self[T]) -> Unit raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::create_database_async(Self[T]) -> Unit raise ChromaError
 pub fn[T : Transport] ChromaClient::delete(Self[T], String, filter? : Filter) -> Unit raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::delete_async(Self[T], String, filter? : Filter) -> Unit raise ChromaError
 pub fn[T : Transport] ChromaClient::delete_collection(Self[T], String) -> Unit raise ChromaError

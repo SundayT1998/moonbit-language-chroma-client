@@ -89,6 +89,15 @@ mapping table in the README and [`chroma-api-coverage.md`](chroma-api-coverage.m
 Set `CHROMA_TEST_RUN_ID` when several jobs share one server; each run
 namespaces its collection names with it so parallel runs cannot collide.
 
+MoonBit's test runner executes tests concurrently, which rules out asserting on
+a database-wide number in `default_database`: `collections_count` and the
+listing see every other test creating and dropping collections mid-assertion
+(this is what made `count_collections counts ...` fail intermittently in CI).
+Such a test uses `isolated_client`, which creates a tenant/database of its own
+through `create_database_async` and works there. Chroma does not create a
+database on demand — writing into a missing one is a 400 — so isolation needs
+that call, not just a different `Config::database`.
+
 ## Coverage
 
 `scripts/coverage_gate.sh` enforces the core-path target (>= 80% by default)
