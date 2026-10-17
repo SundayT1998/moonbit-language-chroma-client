@@ -33,15 +33,20 @@ Measured on a Linux amd64 container (CNB runner image), `native` target,
 
 | records | body size | JSON tree | streamed |
 | --- | --- | --- | --- |
-| 1,000 | 49 KB | 2 us | — |
+| 1,000 | 49 KB | 2 us | not measured |
 | 5,000 | 262 KB | 11 us | 1 us |
 | 20,000 | 1.09 MB | 55 us | 7 us |
+
+The streamed column is only filled in for the batch sizes `bench_batch_streamed`
+runs; 1,000 is not one of them, so it reads "not measured" rather than a number
+invented for the table.
 
 Reproduce with:
 
 ```bash
-moon test --target native -p SundayT1998/chroma-client
-# set CHROMA_BENCH=0 to skip the benchmark
+# The benchmark is skipped unless CHROMA_BENCH=1 is set, so ordinary runs do
+# not pay for it.
+CHROMA_BENCH=1 moon test --target native -p SundayT1998/chroma-client
 ```
 
 ## What that means

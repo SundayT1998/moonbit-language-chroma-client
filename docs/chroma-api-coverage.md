@@ -1,32 +1,40 @@
 # Chroma API coverage
 
 The client speaks Chroma's **v2 HTTP API**, rooted at
-`{endpoint}/api/v2/tenants/{tenant}/databases/{database}/`. This page lists,
-endpoint by endpoint, what the client covers and what it deliberately does not.
+`{endpoint}/api/v2/`. Collection and record calls hang off
+`tenants/{tenant}/databases/{database}/`; two endpoints (`pre-flight-checks`,
+`auth/identity`) sit at the API root. This page lists, endpoint by endpoint,
+what the client covers and what it deliberately does not.
 
 Every method below exists in two flavours: `client.add(...)` is synchronous
 (`Transport`), `client.add_async(...)` is asynchronous (`AsyncTransport`).
 They are the same call over the same path, so the table lists them once.
 
+The reference for the shape of each call is chroma-go's `pkg/api/v2`
+(`Client` and `Collection`). The mapping from its methods to these is in the
+[README](../README.mbt.md#alignment-with-chroma-go).
+
 ## Covered
 
-| Chroma endpoint | Client method(s) |
-| --- | --- |
-| `GET /heartbeat` | `heartbeat`, `heartbeat_async` |
-| `GET /version` | `version`, `version_async` |
-| `GET /collections` | `list_collections`, `list_collections_async` |
-| `POST /collections` | `create_collection`, `get_or_create_collection` (+ `_async`) |
-| `GET /collections/{id}` | `get_collection`, `get_collection_async` |
-| `DELETE /collections/{id}` | `delete_collection`, `delete_collection_async` |
-| `PUT /collections/{id}` | `modify_collection`, `modify_collection_async` |
-| `GET /collections_count` | `count_collections`, `count_collections_async` |
-| `GET /collections/{id}/count` | `count`, `count_async` |
-| `GET /collections/{id}/get` | `get`, `get_async`, and `peek` (limit clamped to 100) |
-| `POST /collections/{id}/add` | `add`, `add_async` |
-| `POST /collections/{id}/update` | `update`, `update_async` |
-| `POST /collections/{id}/upsert` | `upsert`, `upsert_async` |
-| `POST /collections/{id}/delete` | `delete`, `delete_async` |
-| `POST /collections/{id}/query` | `query_embeddings`, `query_embeddings_async` |
+| Chroma endpoint | chroma-go | Client method(s) |
+| --- | --- | --- |
+| `GET /heartbeat` | `Client.Heartbeat` | `heartbeat`, `heartbeat_async` |
+| `GET /version` | `Client.GetVersion` | `version`, `version_async` |
+| `GET /pre-flight-checks` | `Client.PreFlight` | `preflight`, `preflight_async` |
+| `GET /auth/identity` | `Client.GetIdentity` | `identity`, `identity_async` |
+| `GET /collections` (+ `?limit&offset`) | `Client.ListCollections` | `list_collections(limit~, offset~)` (+ `_async`) |
+| `POST /collections` | `Client.CreateCollection`, `Client.GetOrCreateCollection` | `create_collection`, `get_or_create_collection` (+ `_async`) |
+| `GET /collections/{id}` | `Client.GetCollection` | `get_collection`, `get_collection_async` |
+| `DELETE /collections/{id}` | `Client.DeleteCollection` | `delete_collection`, `delete_collection_async` |
+| `PUT /collections/{id}` | `Collection.ModifyName`, `ModifyMetadata` | `modify_collection`, `modify_collection_async` |
+| `GET /collections_count` | `Client.CountCollections` | `count_collections`, `count_collections_async` |
+| `GET /collections/{id}/count` | `Collection.Count` | `count`, `count_async` |
+| `POST /collections/{id}/get` | `Collection.Get` | `get`, `get_async`, and `peek` (limit clamped to 100) |
+| `POST /collections/{id}/add` | `Collection.Add` | `add`, `add_async` |
+| `POST /collections/{id}/update` | `Collection.Update` | `update`, `update_async` |
+| `POST /collections/{id}/upsert` | `Collection.Upsert` | `upsert`, `upsert_async` |
+| `POST /collections/{id}/delete` | `Collection.Delete` | `delete`, `delete_async` |
+| `POST /collections/{id}/query` | `Collection.Query` | `query_embeddings`, `query_embeddings_async` |
 
 Body shapes matter here, and they are not what the older 0.x API used:
 
@@ -47,6 +55,21 @@ Body shapes matter here, and they are not what the older 0.x API used:
   `400 InvalidArgumentError: Collection ID is not a valid UUIDv4`; only a live
   server catches this, because a scripted response never validates the path.
 
+### Which filter fields each operation takes
+
+chroma-go spells these as options (`WithIDs`, `WithWhere`, `WithWhereDocument`,
+`WithInclude`, `WithLimit`, `WithOffset`, `WithNResults`); here they are the
+fields of `Filter` plus the call's own parameters. The set that is actually
+sent differs per endpoint, always because the server would reject the rest:
+
+| Operation | `ids` | `where` | `where_document` | `limit` / `offset` | `include` |
+| --- | --- | --- | --- | --- | --- |
+| `get` | ✅ | ✅ | ✅ | ✅ (independent) | ✅ (`Include::get_default()`) |
+| `query_embeddings` | ✅ | ✅ | ✅ | ❌ (use `n_results`) | ✅ (`Include::default()`) |
+| `update` | — | ✅ | ✅ | — | — |
+| `delete` | ✅ | ✅ | ✅ | `limit` only, and only with a clause | — |
+| `peek` | ❌ | ❌ | ❌ | `limit`, clamped to `PEEK_LIMIT` | ✅ |
+
 ## Not covered
 
 The entries below are deliberate gaps, not oversights: each one is either
@@ -56,11 +79,14 @@ once the endpoint's wire shape settles; "out of scope" entries are not.
 
 | Chroma endpoint | Why not |
 | --- | --- |
-| `POST /query` with `query_texts` | Chroma 1.x has **no server-side embedding**; the server rejects documents it would have to embed (422), so a `query_text` method could never succeed. Vectors come from your own embedding model — see `Record::with_embedding`. |
+| `POST /query` with `query_texts` | Chroma 1.x has **no server-side embedding**; the server rejects documents it would have to embed (422), so a `query_text` method could never succeed. Vectors come from your own embedding model — see `Record::with_embedding`. chroma-go hides this behind an embedding function; this client has no model to call. |
 | Tenant endpoints (`GET`/`POST /tenants`) | Multi-tenant administration is out of scope; tenant and database are config, not client operations. |
-| `POST /collections/{id}/fork` | Not implemented yet. It arrives with newer Chroma releases and is tracked here until the request/response shape stabilises. |
-| `POST /collections/{id}/reset` | Not implemented. It is destructive by design (it drops every record in a collection), so it would ship behind an explicitly named method rather than as the default way to empty a collection. |
-| `GET /collections/{id}/preflight` | Not implemented. The server uses it to price a query before running it; the client validates the same arguments locally (`validate_records`, `validate_n_results`, `validate_limit_offset`) and lets the server reject anything it missed. |
+| Database endpoints (`GET`/`POST`/`DELETE /tenants/{t}/databases`) | Same: out of scope. `Config::database` selects one. |
+| `POST /reset` | Out of scope. It wipes the whole server, not one collection, and is disabled unless `ALLOW_RESET` is set; an accident here is not recoverable. |
+| `POST /collections/{id}/fork` and `GET /collections/{id}/fork_count` | Not implemented. Forking arrives with newer Chroma releases (and needs Chroma Cloud); it is tracked here until the request/response shape stabilises. |
+| `POST /collections/{id}/search` | Not implemented. chroma-go's newer `Collection.Search` (ranking expressions, grouping, read levels) is a larger API than `query`; `query_embeddings` covers nearest-neighbour search today. |
+| `GET /collections/{id}/indexing_status` | Not implemented. Useful after a bulk write, but requires a recent server; the same information is not needed to use the client. |
+| `PUT /collections/{id}` with a new **configuration** | Not implemented. chroma-go has `ModifyConfiguration`; `modify_collection` covers name and metadata, which is what the collection lifecycle needs today. |
 
 ## Handled outside the endpoint list
 
@@ -70,8 +96,9 @@ Some behaviour is not an endpoint but still has to be right:
   plus `with_header` / `with_headers` for anything else. These are request
   headers, so they cover every endpoint.
 - **Timeouts** — `timeout_ms` is stamped on requests as
-  `x-chroma-timeout-ms` by `TimeoutTransport`; the client itself performs no
-  I/O and cannot cancel a socket read.
+  `x-chroma-timeout-ms` by `TimeoutTransport`. The client itself does not own a
+  socket, so it cannot cancel a read; the wrapper makes the deadline part of the
+  request instead of pretending to enforce it.
 - **Retries** — `RetryTransport` retries 429 and 5xx according to a
   `RetryPolicy`, announces each attempt through `on_retry`, and stamps the
   delay as `x-chroma-retry-delay-ms` for the transport to honour. A 4xx is
@@ -82,9 +109,11 @@ Some behaviour is not an endpoint but still has to be right:
 - **Response size** — bodies are capped at `MAX_RESPONSE_BYTES` (32 MiB) and
   raise `Decode` past it, because truncating would turn a memory problem into
   silent data loss.
-- **Local validation** — arguments Chroma would reject (`records` empty or
-  without an embedding on `add`/`upsert`, `n_results <= 0`, `offset >= limit`)
-  raise `InvalidArgument` before a request is built.
+- **Local validation** — arguments Chroma would reject raise `InvalidArgument`
+  before a request is built: `records` empty or without a vector on
+  `add`/`upsert`, an empty `query_embeddings`, `n_results <= 0`, a negative
+  `limit`/`offset`, and a `delete` with nothing to match on (chroma-go refuses
+  that too — it would otherwise empty the collection).
 
 ## Verifying coverage
 
@@ -113,3 +142,7 @@ server can silently reject — the columnar record body, the bare-integer count,
 `new_metadata` on `modify_collection`, the `limit` on `peek` — also have a live
 test. Add a live test when a change touches the wire format; a scripted
 response cannot catch a field the server ignores.
+
+The published examples in [`README.mbt.md`](../README.mbt.md) are compiled by
+`moon check` as well: `readme_test.mbt` holds a copy of every code block, so a
+README that drifts from the API fails CI instead of failing a reader.

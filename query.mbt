@@ -11,9 +11,22 @@ pub(all) struct Include {
 } derive(Eq, Debug)
 
 ///|
-/// Default include set: documents, metadata and distances, no vectors.
+/// Default include set for a query: documents, metadata and distances, no
+/// vectors.
+///
+/// This is chroma-go's documented default for `Collection.Query`. `get` wants
+/// documents and metadata only, which is what `Include::get_default()` is for.
 pub fn Include::default() -> Include {
   { documents: true, embeddings: false, metadatas: true, distances: true, }
+}
+
+///|
+/// Default include set for a `get`: documents and metadata, no distances.
+///
+/// A `get` has no distances to report, so asking for them would only add a
+/// column the server has nothing to fill.
+pub fn Include::get_default() -> Include {
+  { documents: true, embeddings: false, metadatas: true, distances: false, }
 }
 
 ///|
@@ -26,6 +39,13 @@ pub fn Include::all() -> Include {
 /// Only ids.
 pub fn Include::ids_only() -> Include {
   { documents: false, embeddings: false, metadatas: false, distances: false, }
+}
+
+///|
+/// Whether the set asks for at least one column, i.e. whether it is worth
+/// sending as an `include` array.
+pub fn Include::is_empty(self : Include) -> Bool {
+  !(self.documents || self.embeddings || self.metadatas || self.distances)
 }
 
 ///|
@@ -166,6 +186,13 @@ fn embedding_array(values : Array[Json]) -> Array[Embedding?] {
 
 ///|
 /// Searches a collection with caller-supplied query vectors.
+///
+/// Mirrors chroma-go's `Collection.Query`: the `where` and `where_document`
+/// clauses of `filter` narrow what is searched, `ids` restricts the search to
+/// a known set of records, and `include_fields` decides which columns come
+/// back. `filter.limit` / `filter.offset` are not query parameters in Chroma
+/// and are therefore not forwarded — use `n_results` for the result count and
+/// `get` for paging.
 pub fn[T : Transport] ChromaClient::query_embeddings(
   self : ChromaClient[T],
   collection_id : String,
@@ -174,8 +201,29 @@ pub fn[T : Transport] ChromaClient::query_embeddings(
   include_fields~ : Include = Include::default(),
   filter~ : Filter = Filter::new(),
 ) -> QueryResult raise ChromaError {
+  let body = query_body(
+    embeddings,
+    n_results,
+    include_fields,
+    filter,
+    filter.limit,
+    filter.offset,
+  )
+  self.run_query(collection_id, body)
+}
+
+///|
+/// Builds a query body shared by the sync and async entry points.
+fn query_body(
+  embeddings : Array[Embedding],
+  n_results : Int32,
+  include_fields : Include,
+  filter : Filter,
+  limit : Int32?,
+  offset : Int32?,
+) -> Json raise ChromaError {
   validate_n_results(n_results)
-  validate_limit_offset(filter.limit, filter.offset)
+  validate_limit_offset(limit, offset)
   let items : Array[Json] = []
   for embedding in embeddings {
     items.push(embedding_to_json(embedding))
@@ -186,7 +234,7 @@ pub fn[T : Transport] ChromaClient::query_embeddings(
   body["n_results"] = Json::number(n_results.to_double())
   body["include"] = include_fields.to_json()
   append_filter(body, filter)
-  self.run_query(collection_id, Json::object(body))
+  Json::object(body)
 }
 
 ///|
@@ -220,10 +268,12 @@ pub fn validate_n_results(n_results : Int32) -> Unit raise ChromaError {
 }
 
 ///|
-/// Copies the `where` clauses of a filter into a query body.
+/// Copies the filter fields Chroma accepts on a query.
 ///
-/// Chroma accepts `where` on queries but rejects `limit`, `offset` and
-/// `ids` there, so only the clauses are carried over.
+/// A query takes `where`, `where_document` and `ids` (the last one restricts
+/// the search to those records, exactly like chroma-go's `WithIDs`). It has no
+/// `limit` / `offset`: the result count is `n_results`, and paging a result
+/// set is `get`'s job, so those two are dropped rather than forwarded.
 fn append_filter(body : Map[String, Json], filter : Filter) -> Unit {
   match filter.where_clause {
     Some(value) => body["where"] = value
@@ -232,5 +282,12 @@ fn append_filter(body : Map[String, Json], filter : Filter) -> Unit {
   match filter.where_document_clause {
     Some(value) => body["where_document"] = value
     None => ()
+  }
+  if filter.ids.length() > 0 {
+    let ids : Array[Json] = []
+    for id in filter.ids {
+      ids.push(Json::string(id))
+    }
+    body["ids"] = Json::array(ids)
   }
 }

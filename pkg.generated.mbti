@@ -41,9 +41,39 @@ pub fn validate_limit_offset(Int?, Int?) -> Unit raise ChromaError
 
 pub fn validate_n_results(Int) -> Unit raise ChromaError
 
+pub fn validate_paging(Int?, Int?) -> Unit raise ChromaError
+
 pub fn validate_query_inputs(String, Array[Json]) -> Unit raise ChromaError
 
 pub fn validate_records(Array[Record], require_embedding? : Bool) -> Unit raise ChromaError
+
+pub fn where_and(Array[Json]) -> Json
+
+pub fn where_document_and(Array[Json]) -> Json
+
+pub fn where_document_contains(String) -> Json
+
+pub fn where_document_not_contains(String) -> Json
+
+pub fn where_document_or(Array[Json]) -> Json
+
+pub fn where_document_regex(String) -> Json
+
+pub fn where_eq(String, MetadataValue) -> Json
+
+pub fn where_gt(String, MetadataValue) -> Json
+
+pub fn where_gte(String, MetadataValue) -> Json
+
+pub fn where_in(String, Array[MetadataValue]) -> Json
+
+pub fn where_lt(String, MetadataValue) -> Json
+
+pub fn where_lte(String, MetadataValue) -> Json
+
+pub fn where_ne(String, MetadataValue) -> Json
+
+pub fn where_or(Array[Json]) -> Json
 
 // Errors
 pub(all) suberror ChromaError {
@@ -99,21 +129,25 @@ pub fn[T : Transport] ChromaClient::delete(Self[T], String, filter? : Filter) ->
 pub async fn[T : AsyncTransport] ChromaClient::delete_async(Self[T], String, filter? : Filter) -> Unit raise ChromaError
 pub fn[T : Transport] ChromaClient::delete_collection(Self[T], String) -> Unit raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::delete_collection_async(Self[T], String) -> Unit raise ChromaError
-pub fn[T : Transport] ChromaClient::get(Self[T], String, filter? : Filter) -> QueryResult raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::get_async(Self[T], String, filter? : Filter) -> QueryResult raise ChromaError
+pub fn[T : Transport] ChromaClient::get(Self[T], String, filter? : Filter, include_fields? : Include) -> QueryResult raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::get_async(Self[T], String, filter? : Filter, include_fields? : Include) -> QueryResult raise ChromaError
 pub fn[T : Transport] ChromaClient::get_collection(Self[T], String) -> Collection? raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::get_collection_async(Self[T], String) -> Collection? raise ChromaError
 pub fn[T : Transport] ChromaClient::get_or_create_collection(Self[T], String, config? : CollectionConfig) -> Collection raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::get_or_create_collection_async(Self[T], String, config? : CollectionConfig) -> Collection raise ChromaError
 pub fn[T : Transport] ChromaClient::heartbeat(Self[T]) -> Int64 raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::heartbeat_async(Self[T]) -> Int64 raise ChromaError
-pub fn[T : Transport] ChromaClient::list_collections(Self[T]) -> Array[Collection] raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::list_collections_async(Self[T]) -> Array[Collection] raise ChromaError
+pub fn[T : Transport] ChromaClient::identity(Self[T]) -> Identity raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::identity_async(Self[T]) -> Identity raise ChromaError
+pub fn[T : Transport] ChromaClient::list_collections(Self[T], limit? : Int, offset? : Int) -> Array[Collection] raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::list_collections_async(Self[T], limit? : Int, offset? : Int) -> Array[Collection] raise ChromaError
 pub fn[T : Transport] ChromaClient::modify_collection(Self[T], String, new_name? : String?, metadata? : Array[(String, MetadataValue)]?) -> Unit raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::modify_collection_async(Self[T], String, new_name? : String?, metadata? : Array[(String, MetadataValue)]?) -> Unit raise ChromaError
 pub fn[T] ChromaClient::new(T, config? : Config) -> Self[T]
 pub fn[T : Transport] ChromaClient::peek(Self[T], String, limit? : Int, include_fields? : Include) -> QueryResult raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::peek_async(Self[T], String, limit? : Int, include_fields? : Include) -> QueryResult raise ChromaError
+pub fn[T : Transport] ChromaClient::preflight(Self[T]) -> PreflightChecks raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::preflight_async(Self[T]) -> PreflightChecks raise ChromaError
 pub fn[T : Transport] ChromaClient::query_embeddings(Self[T], String, Array[Array[Double]], n_results? : Int, include_fields? : Include, filter? : Filter) -> QueryResult raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(Self[T], String, Array[Array[Double]], n_results? : Int, include_fields? : Include, filter? : Filter) -> QueryResult raise ChromaError
 pub fn[T : Transport] ChromaClient::update(Self[T], String, Array[Record], filter? : Filter) -> Unit raise ChromaError
@@ -176,6 +210,16 @@ pub fn Filter::to_repr(Self) -> @debug.Repr
 pub fn Filter::with_limit(Self, Int) -> Self
 pub fn Filter::with_metadata(Self, String, MetadataValue) -> Self
 
+pub(all) struct Identity {
+  user_id : String
+  tenant : String
+  databases : Array[String]
+} derive(Eq, @debug.Debug)
+pub fn Identity::equal(Self, Self) -> Bool
+pub fn Identity::from_json(Json) -> Self
+pub fn Identity::not_equal(Self, Self) -> Bool
+pub fn Identity::to_repr(Self) -> @debug.Repr
+
 pub(all) struct Include {
   documents : Bool
   embeddings : Bool
@@ -185,7 +229,9 @@ pub(all) struct Include {
 pub fn Include::all() -> Self
 pub fn Include::default() -> Self
 pub fn Include::equal(Self, Self) -> Bool
+pub fn Include::get_default() -> Self
 pub fn Include::ids_only() -> Self
+pub fn Include::is_empty(Self) -> Bool
 pub fn Include::not_equal(Self, Self) -> Bool
 pub fn Include::to_repr(Self) -> @debug.Repr
 
@@ -226,6 +272,15 @@ pub fn Method::not_equal(Self, Self) -> Bool
 pub fn Method::output(Self, &Logger) -> Unit
 pub fn Method::to_repr(Self) -> @debug.Repr
 pub fn Method::to_string(Self) -> String
+
+pub(all) struct PreflightChecks {
+  max_batch_size : Int?
+  raw : Json
+} derive(Eq, @debug.Debug)
+pub fn PreflightChecks::equal(Self, Self) -> Bool
+pub fn PreflightChecks::from_json(Json) -> Self
+pub fn PreflightChecks::not_equal(Self, Self) -> Bool
+pub fn PreflightChecks::to_repr(Self) -> @debug.Repr
 
 pub(all) struct QueryResult {
   ids : Array[String]

@@ -1,9 +1,15 @@
 ///|
-/// Lists every collection in the configured tenant and database.
+/// Lists the collections in the configured tenant and database.
+///
+/// `limit` and `offset` page the listing, the same way chroma-go's
+/// `ListWithLimit` / `ListWithOffset` do. Both default to "not sent", which
+/// returns everything.
 pub fn[T : Transport] ChromaClient::list_collections(
   self : ChromaClient[T],
+  limit~ : Int32 = 0,
+  offset~ : Int32 = 0,
 ) -> Array[Collection] raise ChromaError {
-  let response = self.send_json(Get, self.database_prefix() + "/collections")
+  let response = self.send_json(Get, self.list_collections_path(limit, offset))
   let items = match response {
     Json::Array(items) => items
     _ => raise ChromaError::Decode("expected an array of collections")
@@ -208,12 +214,21 @@ pub fn[T : Transport] ChromaClient::peek(
   limit~ : Int32 = 10,
   include_fields~ : Include = Include::default(),
 ) -> QueryResult raise ChromaError {
-  let limit = clamp_peek_limit(limit)
-  let body : Map[String, Json] = Map([])
-  body["limit"] = Json::number(limit.to_double())
-  body["include"] = include_fields.to_json()
+  let body = peek_body(limit, include_fields)
   let path = self.collection_path(collection_id) + "/get"
-  QueryResult::from_json(self.send_json(Post, path, body=Json::object(body)))
+  QueryResult::from_json(self.send_json(Post, path, body~))
+}
+
+///|
+/// Builds the `POST /get` body `peek` sends: a clamped limit plus `include`.
+///
+/// `peek` is a `get` with one page and no filter, so the body has the same
+/// shape `get` builds — it just always carries a limit.
+fn peek_body(limit : Int32, include_fields : Include) -> Json {
+  let body : Map[String, Json] = Map([])
+  body["limit"] = Json::number(clamp_peek_limit(limit).to_double())
+  body["include"] = include_fields.to_json()
+  Json::object(body)
 }
 
 ///|
@@ -230,4 +245,22 @@ fn clamp_peek_limit(limit : Int32) -> Int32 {
   } else {
     limit
   }
+}
+
+///|
+/// Builds the collections listing path, including the optional paging query.
+fn[T] ChromaClient::list_collections_path(
+  self : ChromaClient[T],
+  limit : Int32,
+  offset : Int32,
+) -> String {
+  let path = self.database_prefix() + "/collections"
+  let params : Array[(String, String)] = []
+  if limit > 0 {
+    params.push(("limit", limit.to_string()))
+  }
+  if offset > 0 {
+    params.push(("offset", offset.to_string()))
+  }
+  append_query(path, params)
 }

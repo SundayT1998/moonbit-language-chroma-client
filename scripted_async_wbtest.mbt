@@ -408,13 +408,20 @@ async test "update_async and delete_async forward every filter clause" {
 }
 
 ///|
-async test "delete_async omits the ids column when the filter has none" {
+async test "delete_async refuses a filter with nothing to match on" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{}"),
   ])
   let client = ChromaClient::new(transport)
-  client.delete_async("c1")
-  assert_eq(transport.last_request().unwrap().body.unwrap(), "{}")
+  let result = try {
+    client.delete_async("c1")
+    Ok(())
+  } catch {
+    error => Err(error)
+  }
+  assert_true(result is Err(InvalidArgument(_)))
+  // The refusal happens before a request is built.
+  assert_eq(transport.observed().length(), 0)
 }
 
 ///|
