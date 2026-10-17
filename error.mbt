@@ -180,39 +180,41 @@ pub fn ChromaError::message(self : ChromaError) -> String {
 }
 
 ///|
-/// Validates a pagination window.
+/// Validates a pagination window on a `get`.
 ///
-/// Chroma rejects a request where `offset` is not smaller than `limit`,
-/// because the two are meant to walk a result set together. Catching it here
-/// turns a server round-trip and an opaque 400 into a local, actionable
-/// error.
+/// Only the signs are checked, which is what chroma-go does (`limit must be
+/// greater than or equal to 0`, `offset must be greater than or equal to 0`).
+/// `limit` and `offset` are independent: `limit=100, offset=200` is a legal
+/// page. An earlier version of this client also required `offset < limit`,
+/// which rejected the very paging pattern chroma-go documents.
 pub fn validate_limit_offset(
   limit : Int32?,
   offset : Int32?,
 ) -> Unit raise ChromaError {
-  let limit = match limit {
-    Some(value) => value
-    None => 0
+  match limit {
+    Some(value) =>
+      if value < 0 {
+        raise ChromaError::InvalidArgument("limit must not be negative")
+      }
+    None => ()
   }
-  let offset = match offset {
-    Some(value) => value
-    None => 0
+  match offset {
+    Some(value) =>
+      if value < 0 {
+        raise ChromaError::InvalidArgument("offset must not be negative")
+      }
+    None => ()
   }
-  if limit < 0 {
-    raise ChromaError::InvalidArgument("limit must not be negative")
-  }
-  if offset < 0 {
-    raise ChromaError::InvalidArgument("offset must not be negative")
-  }
-  if limit != 0 && offset >= limit {
-    raise ChromaError::InvalidArgument(
-      "offset (" +
-      offset.to_string() +
-      ") must be smaller than limit (" +
-      limit.to_string() +
-      "); Chroma cannot skip past the end of a page",
-    )
-  }
+}
+
+///|
+/// The `get` spelling of `validate_limit_offset`, kept as its own name so the
+/// call site reads as "this is paging a result set".
+pub fn validate_paging(
+  limit : Int32?,
+  offset : Int32?,
+) -> Unit raise ChromaError {
+  validate_limit_offset(limit, offset)
 }
 
 ///|

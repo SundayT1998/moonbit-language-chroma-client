@@ -85,13 +85,16 @@ pub async fn[T : AsyncTransport] ChromaClient::version_async(
 }
 
 ///|
-/// Lists every collection in the configured tenant and database.
+/// Lists the collections in the configured tenant and database, with the same
+/// optional paging as `list_collections`.
 pub async fn[T : AsyncTransport] ChromaClient::list_collections_async(
   self : ChromaClient[T],
+  limit~ : Int32 = 0,
+  offset~ : Int32 = 0,
 ) -> Array[Collection] raise ChromaError {
   let response = self.send_json_async(
     Get,
-    self.database_prefix() + "/collections",
+    self.list_collections_path(limit, offset),
   )
   let items = match response {
     Json::Array(items) => items
@@ -247,30 +250,16 @@ pub async fn[T : AsyncTransport] ChromaClient::update_async(
 }
 
 ///|
-/// Deletes records matching the filter.
+/// Deletes the records a filter names. Same rules as `delete`: at least one
+/// of `ids`, `where` or `where_document` is required.
 pub async fn[T : AsyncTransport] ChromaClient::delete_async(
   self : ChromaClient[T],
   collection_id : String,
   filter~ : Filter = Filter::new(),
 ) -> Unit raise ChromaError {
-  let body : Map[String, Json] = Map([])
-  match filter.where_clause {
-    Some(value) => body["where"] = value
-    None => ()
-  }
-  match filter.where_document_clause {
-    Some(value) => body["where_document"] = value
-    None => ()
-  }
-  if filter.ids.length() > 0 {
-    let ids : Array[Json] = []
-    for id in filter.ids {
-      ids.push(Json::string(id))
-    }
-    body["ids"] = Json::array(ids)
-  }
+  let body = delete_body(filter)
   let path = self.collection_path(collection_id) + "/delete"
-  ignore(self.send_json_async(Post, path, body=Json::object(body)))
+  ignore(self.send_json_async(Post, path, body~))
 }
 
 ///|
@@ -280,11 +269,12 @@ pub async fn[T : AsyncTransport] ChromaClient::get_async(
   self : ChromaClient[T],
   collection_id : String,
   filter~ : Filter = Filter::new(),
+  include_fields~ : Include = Include::default(),
 ) -> QueryResult raise ChromaError {
   validate_limit_offset(filter.limit, filter.offset)
   let path = self.collection_path(collection_id) + "/get"
   QueryResult::from_json(
-    self.send_json_async(Post, path, body=filter.to_json()),
+    self.send_json_async(Post, path, body=filter.to_json(include_fields)),
   )
 }
 
@@ -298,20 +288,16 @@ pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(
   include_fields~ : Include = Include::default(),
   filter~ : Filter = Filter::new(),
 ) -> QueryResult raise ChromaError {
-  validate_n_results(n_results)
-  validate_limit_offset(filter.limit, filter.offset)
-  let items : Array[Json] = []
-  for embedding in embeddings {
-    items.push(embedding_to_json(embedding))
-  }
-  validate_query_inputs("query_embeddings", items)
-  let body : Map[String, Json] = Map([])
-  body["query_embeddings"] = Json::array(items)
-  body["n_results"] = Json::number(n_results.to_double())
-  body["include"] = include_fields.to_json()
-  append_filter(body, filter)
+  let body = query_body(
+    embeddings,
+    n_results,
+    include_fields,
+    filter,
+    filter.limit,
+    filter.offset,
+  )
   let path = self.collection_path(collection_id) + "/query"
-  let response = self.send_async(Post, path, body=Json::object(body))
+  let response = self.send_async(Post, path, body~)
   QueryResult::from_query_json(self.response_json_or_null(response))
 }
 
@@ -326,14 +312,9 @@ pub async fn[T : AsyncTransport] ChromaClient::peek_async(
   limit~ : Int32 = 10,
   include_fields~ : Include = Include::default(),
 ) -> QueryResult raise ChromaError {
-  let limit = clamp_peek_limit(limit)
-  let body : Map[String, Json] = Map([])
-  body["limit"] = Json::number(limit.to_double())
-  body["include"] = include_fields.to_json()
+  let body = peek_body(limit, include_fields)
   let path = self.collection_path(collection_id) + "/get"
-  QueryResult::from_json(
-    self.send_json_async(Post, path, body=Json::object(body)),
-  )
+  QueryResult::from_json(self.send_json_async(Post, path, body~))
 }
 
 ///|
@@ -352,6 +333,20 @@ pub async fn[T : AsyncTransport] ChromaClient::modify_collection_async(
   let id = self.resolve_collection_id_async(name)
   let path = self.database_prefix() + "/collections/" + encode_path_segment(id)
   ignore(self.send_json_async(Put, path, body=Json::object(body)))
+}
+
+///|
+/// The async counterpart of `create_database`.
+pub async fn[T : AsyncTransport] ChromaClient::create_database_async(
+  self : ChromaClient[T],
+) -> Unit raise ChromaError {
+  ignore(
+    self.send_json_async(
+      Post,
+      "tenants/" + encode_path_segment(self.config.tenant) + "/databases",
+      body=Json::object({ "name": Json::string(self.config.database) }),
+    ),
+  )
 }
 
 ///|

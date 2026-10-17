@@ -10,6 +10,12 @@
 /// Every test returns early when `CHROMA_ENDPOINT` is unset, so the suite is
 /// a no-op in ordinary `moon test` runs and only does work in the CI job that
 /// starts a server.
+///
+/// MoonBit's runner executes these tests concurrently, so a test that reads a
+/// database-wide number (`collections_count`, the collection listing) is
+/// racing every other test creating and dropping collections in the same
+/// database. Those tests use `isolated_client`, which points the client at a
+/// fresh database of its own instead.
 
 ///|
 async test "heartbeat reports a reachable server" {
@@ -185,7 +191,9 @@ async test "upsert replaces an existing id" {
 ///|
 async test "list_collections includes the collection just created" {
   guard chroma_endpoint() is Some(_) else { return }
-  let client = live_client()
+  // A database of its own, so a concurrent test cannot drop a collection
+  // between the create and the listing below.
+  let client = isolated_client("list")
   let name = unique_name("list")
   defer (client.delete_collection_async(name) catch { _ => () })
   ignore(client.get_or_create_collection_async(name))
@@ -206,15 +214,19 @@ async test "get_collection returns None for a missing name" {
 ///|
 async test "count_collections counts the collections in the database" {
   guard chroma_endpoint() is Some(_) else { return }
-  let client = live_client()
+  // The endpoint counts the whole database, and every other test in this file
+  // is creating and deleting collections in `default_database` while this one
+  // runs: `count` after the create can still be the one from before it. A
+  // database nothing else touches makes the number this test's own.
+  let client = isolated_client("count-collections")
   let name = unique_name("count-collections")
   defer (client.delete_collection_async(name) catch { _ => () })
   // The endpoint answers with a bare integer and, unlike
   // `collections/{id}/count`, over the whole database: create one collection
   // and the count has to include it.
-  let before = client.count_collections_async()
+  assert_eq(client.count_collections_async(), 0)
   ignore(client.get_or_create_collection_async(name))
-  assert_true(client.count_collections_async() > before)
+  assert_eq(client.count_collections_async(), 1)
 }
 
 ///|
@@ -322,6 +334,55 @@ fn chroma_endpoint() -> String? {
 fn live_client() -> ChromaClient[AsyncHttpTransport] {
   let endpoint = chroma_endpoint().unwrap()
   ChromaClient::new(AsyncHttpTransport::new(), config=Config::new(endpoint~))
+}
+
+///|
+/// A client in a tenant/database of its own, created on the way.
+///
+/// Use it for any assertion about the *set* of collections (`collections_count`,
+/// the listing): `default_database` is shared with every concurrently running
+/// test in this file, so its totals go up and down mid-test and a count
+/// compared across two requests is meaningless there.
+///
+/// The database is created explicitly rather than left to Chroma: creating a
+/// collection in a database that does not exist is a 400, so a lazily created
+/// database would only work once and then fail on every re-run against the
+/// same server.
+async fn isolated_client(tag : String) -> ChromaClient[AsyncHttpTransport] {
+  let endpoint = chroma_endpoint().unwrap()
+  let name = isolated_name(tag)
+  let client = ChromaClient::new(
+    AsyncHttpTransport::new(),
+    config=Config::new(endpoint~, tenant=name + "-tenant", database=name),
+  )
+  client.create_database_async() catch {
+    // A 409 from an earlier run is fine: the database exists and is empty for
+    // this test either way.
+    ChromaError::Api(error) if error.status == 409 => ()
+    error => raise error
+  }
+  client
+}
+
+///|
+/// A tenant/database name nothing else uses.
+///
+/// The run id keeps CI runs apart; the random suffix keeps re-runs apart, which
+/// matters because Chroma refuses to create a database that already exists and
+/// the leftover from the previous run survives on a long-lived server.
+fn isolated_name(tag : String) -> String {
+  let run = match @env.get_env_var("CHROMA_TEST_RUN_ID") {
+    Some(value) if value != "" => value
+    _ => "local"
+  }
+  sanitize(
+    "chroma-client-" +
+    tag +
+    "-" +
+    run +
+    "-" +
+    @random.Rand::chacha8().uint64().to_string(),
+  )
 }
 
 ///|

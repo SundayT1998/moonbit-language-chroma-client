@@ -647,26 +647,34 @@ test "peek clamps out-of-range limits" {
 }
 
 ///|
-test "get rejects an offset that is not smaller than the limit" {
-  let transport = @chroma-client.MemoryTransport::new()
-  let client = @chroma-client.ChromaClient::new(transport)
-  let filter = @chroma-client.Filter::new(limit=Some(10), offset=Some(10))
-  let result = try_catch(() => ignore(client.get("c1", filter~)))
-  assert_true(result is Err(InvalidArgument(_)))
-  // nothing was sent
-  assert_eq(transport.observed().length(), 0)
-}
-
-///|
-test "get accepts an offset smaller than the limit" {
+test "get pages with a limit and an offset independently" {
+  // chroma-go pages with `WithLimit(100), WithOffset(200)`, i.e. an offset
+  // larger than the page size. Requiring `offset < limit` would reject the
+  // documented paging pattern, so the two are independent.
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{\"ids\":[\"r1\"]}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  let filter = @chroma-client.Filter::new(limit=Some(10), offset=Some(5))
+  let filter = @chroma-client.Filter::new(limit=Some(100), offset=Some(200))
   assert_eq(client.get("c1", filter~).ids, ["r1"])
   let body = @json.parse(transport.last_request().unwrap().body.unwrap())
-  assert_eq(body, @json.parse("{\"limit\":10,\"offset\":5}"))
+  assert_eq(
+    body,
+    @json.parse(
+      "{\"limit\":100,\"offset\":200,\"include\":[\"documents\",\"metadatas\",\"distances\"]}",
+    ),
+  )
+}
+
+///|
+test "get still rejects a negative offset" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let filter = @chroma-client.Filter::new(offset=Some(-1))
+  let result = try_catch(() => ignore(client.get("c1", filter~)))
+  assert_true(result is Err(InvalidArgument(_)))
+  // nothing was sent
+  assert_eq(transport.observed().length(), 0)
 }
 
 ///|
@@ -792,4 +800,179 @@ test "validate_limit_offset accepts an empty window" {
   @chroma-client.validate_limit_offset(Some(10), None) catch {
     _ => fail("unexpected error")
   }
+}
+
+///|
+test "list_collections forwards paging as a query string" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "[]"),
+    @chroma-client.Response::json(200, "[]"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  ignore(client.list_collections(limit=10, offset=20))
+  assert_eq(
+    transport.last_request().unwrap().url,
+    "http://localhost:8000/api/v2/tenants/default_tenant/databases/default_database/collections?limit=10&offset=20",
+  )
+  // No paging means no query string at all.
+  ignore(client.list_collections())
+  assert_eq(
+    transport.last_request().unwrap().url,
+    "http://localhost:8000/api/v2/tenants/default_tenant/databases/default_database/collections",
+  )
+}
+
+///|
+test "get sends the include set it was given" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      200, "{\"ids\":[\"r1\"],\"embeddings\":[[1.0,2.0]]}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = client.get("c1", include_fields=@chroma-client.Include::all())
+  assert_eq(result.embeddings, [Some([1.0, 2.0])])
+  let body = @json.parse(transport.last_request().unwrap().body.unwrap())
+  assert_eq(required_array(body, "include").length(), 4)
+}
+
+///|
+test "a query forwards ids but not the paging window" {
+  // chroma-go's `WithIDs` restricts a query to a known set of records, which
+  // Chroma accepts as an `ids` array on the query body. `limit` / `offset`
+  // have no meaning on a query: the count is `n_results`.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[[\"r1\"]]}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let filter = @chroma-client.Filter::new(
+    ids=["r1", "r2"],
+    where_clause=Some(@chroma-client.where_eq("topic", MString("ai"))),
+    limit=Some(5),
+    offset=Some(5),
+  )
+  ignore(client.query_embeddings("c1", [[1.0, 0.0]], filter~))
+  let text = transport.last_request().unwrap().body.unwrap()
+  let body = @json.parse(text)
+  assert_eq(required_array(body, "ids").length(), 2)
+  assert_true(text.contains("\"where\""))
+  assert_true(!text.contains("\"limit\""))
+  assert_true(!text.contains("\"offset\""))
+}
+
+///|
+test "query option builders mirror chroma-go's where helpers" {
+  let clause = @chroma-client.where_and([
+    @chroma-client.where_eq("topic", MString("ai")),
+    @chroma-client.where_gt("year", MInt(2020)),
+  ])
+  assert_eq(
+    clause,
+    @json.parse(
+      "{\"$and\":[{\"topic\":{\"$eq\":\"ai\"}},{\"year\":{\"$gt\":2020}}]}",
+    ),
+  )
+  assert_eq(
+    @chroma-client.where_in("tag", [MString("a"), MString("b")]),
+    @json.parse("{\"tag\":{\"$in\":[\"a\",\"b\"]}}"),
+  )
+  assert_eq(
+    @chroma-client.where_document_and([
+      @chroma-client.where_document_contains("moon"),
+      @chroma-client.where_document_not_contains("rust"),
+    ]),
+    @json.parse(
+      "{\"$and\":[{\"$contains\":\"moon\"},{\"$not_contains\":\"rust\"}]}",
+    ),
+  )
+}
+
+///|
+test "delete forwards a limit only with a where clause" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let filter = @chroma-client.Filter::new(
+    where_clause=Some(sample_where()),
+    limit=Some(3),
+  )
+  client.delete("c1", filter~)
+  let body = transport.last_request().unwrap().body.unwrap()
+  assert_true(body.contains("\"limit\":3"))
+  // A limit without a clause is refused: Chroma only accepts it alongside
+  // `where` / `where_document`.
+  let bad = @chroma-client.Filter::new(ids=["r1"], limit=Some(3))
+  assert_true(
+    try_catch(() => client.delete("c1", filter=bad)) is Err(InvalidArgument(_)),
+  )
+  // A non-positive limit is refused too.
+  let zero = @chroma-client.Filter::new(
+    where_clause=Some(sample_where()),
+    limit=Some(0),
+  )
+  assert_true(
+    try_catch(() => client.delete("c1", filter=zero)) is Err(InvalidArgument(_)),
+  )
+}
+
+///|
+fn sample_where() -> Json {
+  @chroma-client.where_eq("topic", @chroma-client.MString("ai"))
+}
+
+///|
+test "preflight and identity decode the API root endpoints" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"max_batch_size\": 41666}"),
+    @chroma-client.Response::json(
+      200, "{\"user_id\":\"u1\",\"tenant\":\"acme\",\"databases\":[\"prod\"]}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let checks = client.preflight()
+  assert_eq(checks.max_batch_size, Some(41666))
+  assert_eq(
+    transport.last_request().unwrap().url,
+    "http://localhost:8000/api/v2/pre-flight-checks",
+  )
+  let identity = client.identity()
+  assert_eq(identity.user_id, "u1")
+  assert_eq(identity.tenant, "acme")
+  assert_eq(identity.databases, ["prod"])
+  assert_eq(
+    transport.last_request().unwrap().url,
+    "http://localhost:8000/api/v2/auth/identity",
+  )
+}
+
+///|
+test "preflight tolerates a string field, a missing field and a bare array" {
+  // Servers differ: `max_batch_size` comes back as a number on current
+  // releases, and older ones answer with an empty object or a different shape
+  // entirely. None of those is worth a decode error.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"max_batch_size\": \"4096\"}"),
+    @chroma-client.Response::json(200, "{}"),
+    @chroma-client.Response::json(200, "[]"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  assert_eq(client.preflight().max_batch_size, Some(4096))
+  assert_eq(client.preflight().max_batch_size, None)
+  assert_eq(client.preflight().max_batch_size, None)
+}
+
+///|
+test "identity defaults every field a quiet server omits" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"user_id\":\"u1\"}"),
+    @chroma-client.Response::json(200, "[]"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let identity = client.identity()
+  assert_eq(identity.user_id, "u1")
+  assert_eq(identity.tenant, "")
+  assert_eq(identity.databases, [])
+  // A server without authentication answers a body with no identity at all.
+  assert_eq(client.identity().user_id, "")
 }

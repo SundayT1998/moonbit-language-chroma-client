@@ -12,6 +12,38 @@
 /// when `CHROMA_ENDPOINT` is set; these tests are what runs everywhere else.
 
 ///|
+async test "create_database_async posts {name} to the tenant's databases" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{}"),
+  ])
+  let client = ChromaClient::new(
+    transport,
+    config=Config::new(tenant="acme", database="notes"),
+  )
+  client.create_database_async()
+  let request = transport.last_request().unwrap()
+  assert_eq(request.verb, Post)
+  assert_eq(request.url, "http://localhost:8000/api/v2/tenants/acme/databases")
+  // The body names the database, not the collection: Chroma reads `name` and
+  // creates a database called `notes` under the tenant from the path.
+  assert_eq(request.body.unwrap(), "{\"name\":\"notes\"}")
+}
+
+///|
+async test "create_database_async surfaces a 409 from an existing database" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(409, "{\"error\":\"ChromaError\"}"),
+  ])
+  let client = ChromaClient::new(transport)
+  // Callers that treat "already there" as success match on the status, so the
+  // error has to keep it instead of being flattened into a Transport error.
+  assert_true(
+    try_async(() => client.create_database_async()) is Err(Api(error)) &&
+    error.status == 409,
+  )
+}
+
+///|
 async test "heartbeat_async reads the nanosecond envelope" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{\"nanosecond heartbeat\": 42}"),
@@ -408,13 +440,20 @@ async test "update_async and delete_async forward every filter clause" {
 }
 
 ///|
-async test "delete_async omits the ids column when the filter has none" {
+async test "delete_async refuses a filter with nothing to match on" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{}"),
   ])
   let client = ChromaClient::new(transport)
-  client.delete_async("c1")
-  assert_eq(transport.last_request().unwrap().body.unwrap(), "{}")
+  let result = try {
+    client.delete_async("c1")
+    Ok(())
+  } catch {
+    error => Err(error)
+  }
+  assert_true(result is Err(InvalidArgument(_)))
+  // The refusal happens before a request is built.
+  assert_eq(transport.observed().length(), 0)
 }
 
 ///|

@@ -594,9 +594,11 @@ test "the delete path forwards each optional filter field" {
   let body = transport.last_request().unwrap().body.unwrap()
   assert_true(body.contains("\"where\""))
   assert_true(body.contains("\"ids\":[\"a\"]"))
-  // An empty filter deletes everything, so the body says nothing at all.
-  client.delete("c1")
-  assert_eq(transport.last_request().unwrap().body.unwrap(), "{}")
+  // An empty filter is refused locally: chroma-go requires one of ids /
+  // where / where_document, and deleting everything by accident is not a
+  // default worth keeping.
+  assert_true(try_catch(() => client.delete("c1")) is Err(InvalidArgument(_)))
+  assert_eq(transport.observed().length(), 1)
 }
 
 ///|
@@ -611,9 +613,10 @@ test "validate_limit_offset rejects negative windows" {
     try_catch(() => @chroma-client.validate_limit_offset(None, Some(-1)))
     is Err(InvalidArgument(_)),
   )
+  // limit and offset are independent, so this window is legal.
   assert_true(
     try_catch(() => @chroma-client.validate_limit_offset(Some(10), Some(10)))
-    is Err(InvalidArgument(_)),
+    is Ok(_),
   )
 }
 
@@ -665,4 +668,57 @@ test "a scalar response decodes as empty optional fields" {
   // A non-array `ids` is still a decode error, so the empty defaults above
   // are not hiding a malformed result entirely.
   assert_true(try_catch(() => ignore(client.get("c1"))) is Err(Decode(_)))
+}
+
+///|
+test "the where and where_document helpers cover every operator" {
+  // Each helper is a thin wrapper over one JSON shape; listing them together
+  // makes sure none of them silently produces an empty clause.
+  assert_eq(
+    @chroma-client.where_ne("k", MString("v")),
+    @json.parse("{\"k\":{\"$ne\":\"v\"}}"),
+  )
+  assert_eq(
+    @chroma-client.where_gte("k", MInt(1)),
+    @json.parse("{\"k\":{\"$gte\":1}}"),
+  )
+  assert_eq(
+    @chroma-client.where_lt("k", MFloat(0.5)),
+    @json.parse("{\"k\":{\"$lt\":0.5}}"),
+  )
+  assert_eq(
+    @chroma-client.where_lte("k", MBool(true)),
+    @json.parse("{\"k\":{\"$lte\":true}}"),
+  )
+  assert_eq(
+    @chroma-client.where_or([
+      @chroma-client.where_eq("a", MString("x")),
+      @chroma-client.where_eq("b", MString("y")),
+    ]),
+    @json.parse("{\"$or\":[{\"a\":{\"$eq\":\"x\"}},{\"b\":{\"$eq\":\"y\"}}]}"),
+  )
+  assert_eq(
+    @chroma-client.where_document_or([
+      @chroma-client.where_document_contains("x"),
+      @chroma-client.where_document_not_contains("y"),
+    ]),
+    @json.parse("{\"$or\":[{\"$contains\":\"x\"},{\"$not_contains\":\"y\"}]}"),
+  )
+  assert_eq(
+    @chroma-client.where_document_regex("^a.*b$"),
+    @json.parse("{\"$regex\":\"^a.*b$\"}"),
+  )
+}
+
+///|
+test "include sets report whether they ask for anything" {
+  assert_true(@chroma-client.Include::ids_only().is_empty())
+  assert_true(!@chroma-client.Include::get_default().is_empty())
+  // A get with no requested columns sends no include array at all.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[]}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  ignore(client.get("c1", include_fields=@chroma-client.Include::ids_only()))
+  assert_eq(transport.last_request().unwrap().body.unwrap(), "{}")
 }

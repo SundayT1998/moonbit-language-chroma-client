@@ -64,25 +64,22 @@ moon add SundayT1998/chroma-client
 
 ```moonbit nocheck
 ///|
-async fn example() -> Unit raise @chroma.ChromaError {
-  // `AsyncHttpTransport` is bundled; point the config at your Chroma server.
-  let client = @chroma.ChromaClient::new(
-    @chroma.AsyncHttpTransport::new(),
-    config=@chroma.Config::new(endpoint="http://localhost:8000"),
+async fn quick_start() -> Unit raise ChromaError {
+  // AsyncHttpTransport is bundled; point the config at your Chroma server.
+  let client = ChromaClient::new(
+    AsyncHttpTransport::new(),
+    config=Config::new(endpoint="http://localhost:8000"),
   )
-
   let collection = client.get_or_create_collection_async("notes")
-
   // Chroma 1.x stores vectors, not text: every record needs coordinates.
   client.add_async(collection.id, [
-    @chroma.Record::of_embedding("r1", [1.0, 0.0, 0.0]).with_document(
+    Record::of_embedding("r1", [1.0, 0.0, 0.0]).with_document(
       "MoonBit is a language for the web",
     ),
-    @chroma.Record::of_embedding("r2", [0.0, 1.0, 0.0]).with_document(
+    Record::of_embedding("r2", [0.0, 1.0, 0.0]).with_document(
       "Chroma stores embeddings",
     ),
   ])
-
   let result = client.query_embeddings_async(
     collection.id,
     [[1.0, 0.0, 0.0]],
@@ -96,7 +93,7 @@ async fn example() -> Unit raise @chroma.ChromaError {
 
 `AsyncHttpTransport` ships with the library (see [Native transport](#native-transport)),
 so most callers never write a transport. If your application already owns an
-HTTP stack, implement `@chroma.AsyncTransport` instead — see
+HTTP stack, implement `AsyncTransport` instead — see
 [Adding a real transport](#adding-a-real-transport).
 
 > **Chroma 1.x has no server-side embedding.** An `add` whose records carry
@@ -110,38 +107,96 @@ HTTP stack, implement `@chroma.AsyncTransport` instead — see
 `QueryResult` mirrors Chroma's `include` field:
 
 ```moonbit nocheck
-client.query_embeddings_async(
-  collection.id,
-  [[0.1, 0.9, 0.0]],
-  n_results=5,
-  include_fields=@chroma.Include::all(),
-)
+///|
+async fn query_with_everything(
+  client : ChromaClient[AsyncHttpTransport],
+  collection_id : String,
+) -> Unit raise ChromaError {
+  ignore(
+    client.query_embeddings_async(
+      collection_id,
+      [[0.1, 0.9, 0.0]],
+      n_results=5,
+      include_fields=Include::all(),
+    ),
+  )
+}
 ```
 
-`Include::default()` returns documents, metadata and distances;
-`Include::ids_only()` returns just ids.
+`Include::default()` returns documents, metadata and distances — the query
+default, and the same one chroma-go documents. `Include::get_default()` is the
+`get` default (documents and metadata; a get has no distances to report),
+`Include::all()` adds embeddings, and `Include::ids_only()` returns just ids.
 
 ## Filtering
 
-`Filter` builds Chroma's `where` / `where_document` clauses:
+`Filter` carries Chroma's `where` / `where_document` clauses plus the record
+ids, limit and offset an operation may take — the same five pieces chroma-go
+spells as `WithWhere`, `WithWhereDocument`, `WithIDs`, `WithLimit` and
+`WithOffset`:
 
 ```moonbit nocheck
-let filter = @chroma.Filter::new()
-  .with_metadata("source", @chroma.MString("handbook"))
-  .with_limit(20)
-client.get_async(collection.id, filter=filter)
+///|
+async fn filtered_get(
+  client : ChromaClient[AsyncHttpTransport],
+  collection_id : String,
+) -> Unit raise ChromaError {
+  let filter = Filter::new()
+    .with_metadata("source", MString("handbook"))
+    .with_limit(20)
+  ignore(client.get_async(collection_id, filter~))
+}
 ```
+
+`with_metadata` is a one-key equality test. For anything richer, the `where_*`
+helpers build the JSON chroma-go's typed clauses build:
+
+```moonbit nocheck
+///|
+let clause = where_and([
+  where_eq("topic", MString("ai")),
+  where_gt("year", MInt(2020)),
+])
+
+///|
+let text_clause = where_document_or([
+  where_document_contains("moon"),
+  where_document_regex("chroma.*client"),
+])
+```
+
+| chroma-go | here |
+| --- | --- |
+| `EqString(k, v)` / `EqInt` / `EqFloat` / `EqBool` | `where_eq(k, MString(v))` / `where_eq(k, MInt(v))` … |
+| `NotEq*` | `where_ne` |
+| `GtInt`, `GtFloat`, `Lt*`, `Gte*`, `Lte*` | `where_gt`, `where_lt`, `where_gte`, `where_lte` |
+| `InString`, `InInt`, … | `where_in(k, [MString(..), ..])` |
+| `And(...)`, `Or(...)` | `where_and([..])`, `where_or([..])` |
+| `Contains(t)`, `NotContains(t)`, `Regex(t)` | `where_document_contains` / `_not_contains` / `_regex` |
+| `AndDocument`, `OrDocument` | `where_document_and`, `where_document_or` |
+
+The helpers are plain `Json` builders, so a clause the table does not cover can
+be written by hand and passed to `Filter::new(where_clause=Some(...))`.
 
 ## Metadata types
 
 Chroma accepts only scalar metadata. `MetadataValue` models that directly:
 
 ```moonbit nocheck
-@chroma.MetadataValue::MString("hello")
-@chroma.MetadataValue::MInt(42)
-@chroma.MetadataValue::MFloat(0.5)
-@chroma.MetadataValue::MBool(true)
-@chroma.MetadataValue::MNull
+///|
+let greeting : MetadataValue = MString("hello")
+
+///|
+let answer : MetadataValue = MInt(42)
+
+///|
+let ratio : MetadataValue = MFloat(0.5)
+
+///|
+let pinned : MetadataValue = MBool(true)
+
+///|
+let nothing : MetadataValue = MNull
 ```
 
 Collections and records take a `Metadata` value, which is an ordered list of
@@ -149,12 +204,12 @@ Collections and records take a `Metadata` value, which is an ordered list of
 
 ## Adding a real transport
 
-Implement `@chroma.AsyncTransport` against whatever HTTP stack you use. With
+Implement `AsyncTransport` against whatever HTTP stack you use. With
 `moonbitlang/async/http`, the whole transport is a dozen lines:
 
 ```moonbit nocheck
 ///|
-impl @chroma.AsyncTransport for MyTransport with fn send_async(self, request) {
+impl AsyncTransport for MyTransport with fn send_async(self, request) {
   let headers : @ah.Headers = Map([])
   for entry in request.headers {
     let (key, value) = entry
@@ -166,15 +221,16 @@ impl @chroma.AsyncTransport for MyTransport with fn send_async(self, request) {
   }
   let (response, response_body) = @ah.request(
     request.url,
-    to_ah_method(request.verb),
+    my_method(request.verb),
     headers,
     payload,
   )
-  {
-    status: response.code,
-    headers: converted(response.headers),
-    body: response_body.text(),
+  let out_headers : Map[String, String] = Map([])
+  for entry in response.headers {
+    let (key, value) = entry
+    out_headers[key.to_string().to_lower()] = value
   }
+  { status: response.code, headers: out_headers, body: response_body.text(), }
 }
 ```
 
@@ -186,10 +242,13 @@ That is exactly what the bundled `AsyncHttpTransport` does; its source is
 not enough: MoonBit also needs an `extend` declaration to make the method
 callable:
 
-```moonbit night
+```moonbit nocheck
 ///|
-pub extend MyTransport with @chroma.AsyncTransport::{send_async}
+pub extend MyTransport with AsyncTransport::{send_async}
 ```
+
+The `extend` line has to sit next to the `impl` in the same file; see
+`async_http_transport.mbt` for the authoritative version of both.
 
 ## Native transport
 
@@ -215,9 +274,9 @@ shorthands so they do not have to be spelled out by hand:
 
 ```moonbit nocheck
 ///|
-let client = @chroma.ChromaClient::new(
-  transport,
-  config=@chroma.Config::new()
+let authed_client = ChromaClient::new(
+  AsyncHttpTransport::new(),
+  config=Config::new()
     .with_token("my-api-token")
     .with_basic_auth("user", "password"),
 )
@@ -228,19 +287,24 @@ All four return a copy, so the original configuration is never mutated.
 
 ## Timeouts
 
-The library performs no I/O, so it cannot cancel a socket read by itself.
+The client builds and decodes; the transport owns the socket. So the client
+cannot cancel a read by itself — that is the HTTP stack's job.
 `TimeoutTransport` makes the deadline explicit instead: it stamps
-`x-chroma-timeout-ms` on every request, and the real transport is expected to
-honour it.
+`x-chroma-timeout-ms` on every request, and the transport is expected to honour
+it.
 
 ```moonbit nocheck
 ///|
-let client = @chroma.ChromaClient::new(
-  @chroma.TimeoutTransport::new(http_stack, 5000),
-  // or, to pick up Config::timeout_ms:
-  // @chroma.TimeoutTransport::from_config(http_stack, config)
+let timed_client = ChromaClient::new(
+  TimeoutTransport::new(AsyncHttpTransport::new(), 5000),
 )
 ```
+
+`TimeoutTransport` wraps the synchronous `Transport` trait, so it composes with
+`MemoryTransport` or your own stack. On the async side, set `Config::timeout_ms`
+instead: `AsyncHttpTransport` sends no deadline of its own, so the value is
+carried in the config and available to a transport that reads it
+(`TimeoutTransport::from_config` does the wrapping for you).
 
 A `timeout_ms` of `0` or less disables the wrapper and passes requests
 through untouched.
@@ -249,33 +313,54 @@ through untouched.
 
 ```moonbit nocheck
 ///|
-let total = client.count(collection.id)
-
-///|
-let sample = client.peek(collection.id, limit=5)
+fn count_and_preview(
+  client : ChromaClient[MemoryTransport],
+  collection_id : String,
+) -> Unit raise ChromaError {
+  let total = client.count(collection_id)
+  let sample = client.peek(collection_id, limit=5)
+  println(
+    total.to_string() + " records, showing " + sample.ids.length().to_string(),
+  )
+}
 ```
 
-`peek` is `get` with a limit, but the limit is clamped to
+`peek` is a `get` with one page and no filter: it posts to `POST /get` with
+`limit` and `include` and nothing else, so it cannot take a `where` clause —
+use `get_async(collection_id, filter=...)` for that. The limit is clamped to
 `PEEK_LIMIT` (100) so a preview can never turn into a full scan.
 
 ## Pagination
 
-`Filter` carries `limit` and `offset`, and Chroma requires `offset` to be
-smaller than `limit` — it walks a page, it does not skip past the end of
-one. Violating that raises `InvalidArgument` locally instead of costing a
+`Filter` carries `limit` and `offset`, and they are independent — the same way
+chroma-go's `WithLimit(100), WithOffset(200)` pages a result set. Only the signs
+are checked locally, so a mistake surfaces as `InvalidArgument` instead of a
 round-trip and an opaque 400:
 
 ```moonbit nocheck
 ///|
-client.get_async(
-  collection.id,
-  filter=@chroma.Filter::new(limit=Some(10), offset=Some(5)),
-)
+async fn page(
+  client : ChromaClient[AsyncHttpTransport],
+  collection_id : String,
+) -> Unit raise ChromaError {
+  ignore(
+    client.get_async(
+      collection_id,
+      filter=Filter::new(limit=Some(100), offset=Some(200)),
+      include_fields=Include::get_default(),
+    ),
+  )
+}
 ```
 
+`get` takes `include_fields`; it defaults to documents and metadata
+(`Include::get_default()`), while `Include::default()` — documents, metadata
+and distances — is the query default, matching chroma-go.
+
 `query_embeddings` accepts `n_results` and rejects values `<= 0` the same way.
-On a query Chroma only honours `where` / `where_document`, so `limit`, `offset`
-and `ids` are dropped rather than forwarded.
+A query carries `where`, `where_document` and `ids` (`Filter::new(ids=[...])`
+restricts the search to known records, like chroma-go's `WithIDs`); `limit` and
+`offset` have no meaning on a query and are not forwarded.
 
 ## Records and vectors
 
@@ -285,16 +370,16 @@ text that vector stands for. The client models that directly:
 ```moonbit nocheck
 ///|
 // Vector first, text attached afterwards.
-@chroma.Record::of_embedding("r1", [1.0, 0.0]).with_document("hello")
+let with_text = Record::of_embedding("r1", [1.0, 0.0]).with_document("hello")
 
 ///|
 // Text first, vector attached afterwards.
-@chroma.Record::of_document("r2", "world").with_embedding([0.0, 1.0])
+let with_vector = Record::of_document("r2", "world").with_embedding([0.0, 1.0])
 
 ///|
 // Metadata, either way.
-@chroma.Record::of_embedding("r3", [1.0, 1.0]).with_metadata([
-  ("source", @chroma.MString("handbook")),
+let with_metadata = Record::of_embedding("r3", [1.0, 1.0]).with_metadata([
+  ("source", MString("handbook")),
 ])
 ```
 
@@ -322,18 +407,26 @@ branches:
 
 ```moonbit nocheck
 ///|
-match result {
-  Err(error) =>
-    if error.status_code() == Some(404) {
-      // nothing there
-    } else if error.is_retryable() {
-      // 429 or 5xx, worth trying again
-    } else {
-      println(error.message())
-    }
-  Ok(value) => ignore(value)
+fn report(result : Result[QueryResult, ChromaError]) -> Unit {
+  match result {
+    Err(Transport(message)) => println("could not send: " + message)
+    Err(api_error) =>
+      if api_error.status_code() == Some(404) {
+        println("nothing there")
+      } else if api_error.is_retryable() {
+        println("429 or 5xx, worth trying again: " + api_error.message())
+      } else {
+        println(api_error.message())
+      }
+    Ok(value) => println(value.ids.length().to_string() + " rows")
+  }
 }
 ```
+
+Note the split: `status_code`, `is_retryable` and `message` live on
+`ChromaError`. `ApiError` is the parsed body (`status`, `error_code`,
+`message`, `details`, `body`) and has none of those helpers, so match on the
+error variant before reaching for them.
 
 ## Retrying
 
@@ -344,10 +437,10 @@ round-trip.
 
 ```moonbit nocheck
 ///|
-let client = @chroma.ChromaClient::new(
-  @chroma.RetryTransport::new(
-    http_stack,
-    policy=@chroma.RetryPolicy::new(
+let retrying_client = ChromaClient::new(
+  RetryTransport::new(
+    AsyncHttpTransport::new(),
+    policy=RetryPolicy::new(
       enabled=true,
       max_attempts=3,
       initial_delay_ms=200,
@@ -358,26 +451,33 @@ let client = @chroma.ChromaClient::new(
 )
 ```
 
-The library still performs no I/O, so it never sleeps. Each retry is announced
-through `on_retry(attempt, delay_ms, error)`, and the delay is stamped on the
-request as `x-chroma-retry-delay-ms` for a transport that can wait:
+`RetryTransport` wraps the synchronous `Transport` trait, so it composes with
+`MemoryTransport` or your own stack — put it around whatever transport you
+write. It never sleeps. Each retry is announced through `on_retry(attempt, delay_ms, error)`,
+and the delay is stamped on the request as `x-chroma-retry-delay-ms` for a
+transport that can wait:
 
 ```moonbit nocheck
 ///|
-let transport = @chroma.RetryTransport::new(http_stack).on_retry((
-  attempt,
-  delay_ms,
-  error,
-) => {
-  println(
-    "retry " +
-    attempt.to_string() +
-    " in " +
-    delay_ms.to_string() +
-    "ms: " +
-    error.to_string(),
+fn retry_with_logging(
+  transport : MemoryTransport,
+) -> RetryTransport[MemoryTransport] {
+  RetryTransport::new(transport, policy=RetryPolicy::new(enabled=true)).on_retry((
+      attempt,
+      delay_ms,
+      error,
+    ) => {
+      println(
+        "retry " +
+        attempt.to_string() +
+        " in " +
+        delay_ms.to_string() +
+        "ms: " +
+        error.to_string(),
+      )
+    },
   )
-})
+}
 ```
 
 For example, in a `js` transport the callback is where `setTimeout` belongs.
@@ -399,13 +499,14 @@ than a 400 and a round-trip:
 
 - an empty `records` batch on `add` / `upsert` / `update`;
 - a record with an empty `id`, or with neither a `document` nor an
-  `embedding`;
+  `embedding` (and, on `add` / `upsert`, a document without a vector);
 - an empty `embeddings` list on `query_embeddings`;
-- `n_results <= 0`, and an `offset` that is not smaller than `limit`.
+- `n_results <= 0`, a negative `limit` or `offset`, and a `delete` whose filter
+  names nothing, or whose `limit` comes without a `where` clause.
 
 The checks are exposed as `validate_records`, `validate_query_inputs`,
-`validate_n_results` and `validate_limit_offset` if you build requests
-yourself.
+`validate_n_results`, `validate_limit_offset` (and its `validate_paging`
+spelling) if you build requests yourself.
 
 ## Decoding rules
 
@@ -482,18 +583,72 @@ Windows.
 Set `CHROMA_TEST_RUN_ID` when several jobs share one server: each run
 namespaces its collection names with it, so parallel runs cannot collide.
 
+## Alignment with chroma-go
+
+The shapes here follow the official Go client,
+[`chroma-go`](https://github.com/amikos-tech/chroma-go) `pkg/api/v2`, so a
+reader who knows one can find their way in the other. The mapping, method by
+method:
+
+| chroma-go | here |
+| --- | --- |
+| `Client.Heartbeat` | `heartbeat` / `heartbeat_async` |
+| `Client.GetVersion` | `version` / `version_async` |
+| `Client.PreFlight` | `preflight` / `preflight_async` → `PreflightChecks` |
+| `Client.GetIdentity` | `identity` / `identity_async` → `Identity` |
+| `Client.CreateCollection` | `create_collection` (`get_or_create: false`) |
+| `Client.GetOrCreateCollection` | `get_or_create_collection` (`get_or_create: true`) |
+| `Client.GetCollection` | `get_collection` (`None` on 404) |
+| `Client.DeleteCollection` | `delete_collection` |
+| `Client.ListCollections` + `ListWithLimit/Offset` | `list_collections(limit~, offset~)` |
+| `Client.CountCollections` | `count_collections` |
+| `Collection.Add` + `WithIDs/WithTexts/WithEmbeddings/WithMetadatas` | `add(collection_id, [Record])` |
+| `Collection.Upsert` | `upsert` |
+| `Collection.Update` | `update` (fields left unset are left alone) |
+| `Collection.Delete` + `WithIDs/WithWhere/WithWhereDocument` | `delete(filter)`; a filter is **required** |
+| `Collection.Count` | `count` |
+| `Collection.Get` + `WithInclude/WithLimit/WithOffset` | `get(filter, include_fields~)` |
+| `Collection.Query` + `WithQueryEmbeddings/WithNResults/WithWhere/WithIDs` | `query_embeddings(.., n_results~, include_fields~, filter~)` |
+| `Collection.ModifyName` / `ModifyMetadata` | `modify_collection(new_name~, metadata~)` |
+
+Behaviour that was aligned deliberately:
+
+- **`delete` needs a filter.** chroma-go's `Collection.Delete` refuses a call
+  with no `ids` / `where` / `where_document`; this client raises
+  `InvalidArgument` instead of emptying the collection.
+- **`limit` and `offset` are independent.** The `offset < limit` rule this
+  client used to enforce is gone: chroma-go pages with
+  `WithLimit(100), WithOffset(200)`.
+- **`include` is per call.** `get` sends `Include::get_default()` (documents and
+  metadata) unless told otherwise, and a query sends `Include::default()`
+  (documents, metadata, distances) — the defaults chroma-go documents.
+- **A query takes `ids`.** `Filter::new(ids=[...])` restricts a query to known
+  records, like `WithIDs`; `limit` / `offset` are still dropped there, because
+  a query has no paging in Chroma.
+- **`preflight` and `identity` exist.** chroma-go calls `PreFlight` before a
+  batch and exposes `GetIdentity`; both are now part of this client, so the
+  limits a server advertises are readable from MoonBit.
+
+What is still not covered, and why, is listed in
+[`docs/chroma-api-coverage.md`](docs/chroma-api-coverage.md): tenant and
+database administration, `fork`, `search` (the newer ranking API) and
+server-side embedding.
+
 ## Status
 
 Early but functional, and verified against a live server rather than only
 against scripted responses. The v2 collection, record and query endpoints are
-implemented, including `count` and `peek`; token and basic authentication have
-shorthands on `Config`, and tenant/database selection is part of the config.
-Server errors are parsed into `ApiError`, transient failures can be retried
-explicitly, and request arguments are validated locally before they are sent.
+implemented, including `count`, `peek`, `preflight` and `identity`; token and
+basic authentication have shorthands on `Config`, and tenant/database selection
+is part of the config. Server errors are parsed into `ApiError`, transient
+failures can be retried explicitly, and request arguments are validated locally
+before they are sent.
 
 Both a synchronous and an asynchronous API exist, and the wire format matches
 Chroma 1.x: columnar record bodies, `get_or_create`, bare-integer counts, and
-no text-to-vector conversion on the server.
+no text-to-vector conversion on the server. The supported API surface is the
+one chroma-go's `Collection` exposes, mapped in
+[Alignment with chroma-go](#alignment-with-chroma-go).
 
 ## License
 

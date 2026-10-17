@@ -64,7 +64,17 @@ if has_step info; then
   # committed ones are stale. Only tracked files are compared, so build output
   # (e.g. cobertura.xml) or a local _build/ never fails the run.
   log "git status --porcelain"
-  test -z "$(git status --porcelain --untracked-files=no)"
+  # Written to a file rather than captured in a shell variable: a dirty
+  # worktree has to reach the explicit check below, and keeping the
+  # inspection and the verdict apart makes the failure message readable.
+  git status --porcelain --untracked-files=no > .mbti-drift.txt
+  if [ -s .mbti-drift.txt ]; then
+    echo "the generated .mbti files are stale; run \`moon info\` and commit them:"
+    cat .mbti-drift.txt
+    rm -f .mbti-drift.txt
+    exit 1
+  fi
+  rm -f .mbti-drift.txt
 fi
 
 if has_step test; then

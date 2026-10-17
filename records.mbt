@@ -169,7 +169,11 @@ pub fn Filter::with_limit(self : Filter, limit : Int32) -> Filter {
 
 ///|
 /// Serializes the filter fields that are shared by get/update/delete.
-fn Filter::to_json(self : Filter) -> Json {
+///
+/// `include_fields` becomes get's `include` array; update and delete do not
+/// take an include set, so they pass `Include::ids_only()` and the field is
+/// omitted.
+fn Filter::to_json(self : Filter, include_fields : Include) -> Json {
   let body : Map[String, Json] = Map([])
   match self.where_clause {
     Some(value) => body["where"] = value
@@ -193,6 +197,9 @@ fn Filter::to_json(self : Filter) -> Json {
   match self.offset {
     Some(value) => body["offset"] = Json::number(value.to_double())
     None => ()
+  }
+  if !include_fields.is_empty() {
+    body["include"] = include_fields.to_json()
   }
   Json::object(body)
 }
@@ -256,43 +263,83 @@ pub fn[T : Transport] ChromaClient::update(
 }
 
 ///|
-/// Deletes records matching the filter. With an empty filter Chroma
-/// deletes every record in the collection.
+/// Deletes the records a filter names.
+///
+/// Like chroma-go's `Collection.Delete`, at least one of `ids`, `where` or
+/// `where_document` is required: an empty filter is refused locally instead of
+/// silently emptying the collection. `limit` is forwarded, and only together
+/// with a `where` / `where_document` clause, which is the one case Chroma
+/// accepts it in.
 pub fn[T : Transport] ChromaClient::delete(
   self : ChromaClient[T],
   collection_id : String,
   filter~ : Filter = Filter::new(),
 ) -> Unit raise ChromaError {
-  let body : Map[String, Json] = Map([])
-  match filter.where_clause {
-    Some(value) => body["where"] = value
-    None => ()
-  }
-  match filter.where_document_clause {
-    Some(value) => body["where_document"] = value
-    None => ()
-  }
-  if filter.ids.length() > 0 {
-    let ids : Array[Json] = []
-    for id in filter.ids {
-      ids.push(Json::string(id))
-    }
-    body["ids"] = Json::array(ids)
-  }
+  let body = delete_body(filter)
   let path = self.collection_path(collection_id) + "/delete"
-  ignore(self.send_json(Post, path, body=Json::object(body)))
+  ignore(self.send_json(Post, path, body~))
+}
+
+///|
+/// Builds a delete body, refusing a filter that would delete everything.
+fn delete_body(filter : Filter) -> Json raise ChromaError {
+  if filter.ids.length() == 0 {
+    if filter.where_clause is None {
+      if filter.where_document_clause is None {
+        raise ChromaError::InvalidArgument(
+          "delete needs at least one filter: pass ids, a where clause or a where_document clause; " +
+          "an empty filter would delete every record in the collection",
+        )
+      }
+    }
+  }
+  let has_clause = match (filter.where_clause, filter.where_document_clause) {
+    (None, None) => false
+    _ => true
+  }
+  let limit = match filter.limit {
+    Some(value) => {
+      if value <= 0 {
+        raise ChromaError::InvalidArgument(
+          "delete limit must be greater than zero, got " + value.to_string(),
+        )
+      }
+      if !has_clause {
+        raise ChromaError::InvalidArgument(
+          "delete limit can only be used together with a where or where_document clause",
+        )
+      }
+      value
+    }
+    None => 0
+  }
+  let body = match filter.to_json(Include::ids_only()) {
+    Json::Object(fields) => fields.copy()
+    _ => Map([])
+  }
+  if limit > 0 {
+    body["limit"] = Json::number(limit.to_double())
+  }
+  Json::object(body)
 }
 
 ///|
 /// Fetches records by filter, or the whole collection when the filter is
 /// empty.
+///
+/// Mirrors chroma-go's `Collection.Get`: `include_fields` decides which
+/// columns come back (documents and metadata by default), and `limit` /
+/// `offset` page a result set. The two are independent — chroma-go's own
+/// example pages with `WithLimit(100), WithOffset(200)`, an offset past the
+/// page size — so neither is clamped against the other.
 pub fn[T : Transport] ChromaClient::get(
   self : ChromaClient[T],
   collection_id : String,
   filter~ : Filter = Filter::new(),
+  include_fields~ : Include = Include::default(),
 ) -> QueryResult raise ChromaError {
-  validate_limit_offset(filter.limit, filter.offset)
-  let body = filter.to_json()
+  validate_paging(filter.limit, filter.offset)
+  let body = filter.to_json(include_fields)
   let path = self.collection_path(collection_id) + "/get"
   QueryResult::from_json(self.send_json(Post, path, body~))
 }
@@ -374,4 +421,130 @@ pub fn validate_query_inputs(
       label + " must not be empty; a query needs at least one input",
     )
   }
+}
+
+///|
+/// Builds a `where` clause for a metadata equality test.
+///
+/// The counterpart of chroma-go's `EqString(key, value)`: the clause filters
+/// records whose metadata field `key` equals `value`, and can be combined
+/// with `where_and` / `where_or`.
+pub fn where_eq(key : String, value : MetadataValue) -> Json {
+  let inner : Map[String, Json] = Map([])
+  inner["$eq"] = value.to_json()
+  let outer : Map[String, Json] = Map([])
+  outer[key] = Json::object(inner)
+  Json::object(outer)
+}
+
+///|
+/// Builds a `where` clause for a metadata inequality test.
+pub fn where_ne(key : String, value : MetadataValue) -> Json {
+  let inner : Map[String, Json] = Map([])
+  inner["$ne"] = value.to_json()
+  let outer : Map[String, Json] = Map([])
+  outer[key] = Json::object(inner)
+  Json::object(outer)
+}
+
+///|
+/// Builds a `where` clause matching records whose metadata field is greater
+/// than `value`.
+pub fn where_gt(key : String, value : MetadataValue) -> Json {
+  comparison_clause(key, "$gt", value)
+}
+
+///|
+/// Builds a `where` clause matching records whose metadata field is greater
+/// than or equal to `value`.
+pub fn where_gte(key : String, value : MetadataValue) -> Json {
+  comparison_clause(key, "$gte", value)
+}
+
+///|
+/// Builds a `where` clause matching records whose metadata field is less
+/// than `value`.
+pub fn where_lt(key : String, value : MetadataValue) -> Json {
+  comparison_clause(key, "$lt", value)
+}
+
+///|
+/// Builds a `where` clause matching records whose metadata field is less
+/// than or equal to `value`.
+pub fn where_lte(key : String, value : MetadataValue) -> Json {
+  comparison_clause(key, "$lte", value)
+}
+
+///|
+/// Builds a `where` clause matching records whose metadata field is one of
+/// `values`.
+pub fn where_in(key : String, values : Array[MetadataValue]) -> Json {
+  let items : Array[Json] = []
+  for value in values {
+    items.push(value.to_json())
+  }
+  let inner : Map[String, Json] = Map([])
+  inner["$in"] = Json::array(items)
+  let outer : Map[String, Json] = Map([])
+  outer[key] = Json::object(inner)
+  Json::object(outer)
+}
+
+///|
+fn comparison_clause(
+  key : String,
+  operator : String,
+  value : MetadataValue,
+) -> Json {
+  let inner : Map[String, Json] = Map([])
+  inner[operator] = value.to_json()
+  let outer : Map[String, Json] = Map([])
+  outer[key] = Json::object(inner)
+  Json::object(outer)
+}
+
+///|
+/// Combines clauses with `$and`, the counterpart of chroma-go's `And(...)`.
+pub fn where_and(clauses : Array[Json]) -> Json {
+  Json::object({ "$and": Json::array(clauses) })
+}
+
+///|
+/// Combines clauses with `$or`, the counterpart of chroma-go's `Or(...)`.
+pub fn where_or(clauses : Array[Json]) -> Json {
+  Json::object({ "$or": Json::array(clauses) })
+}
+
+///|
+/// Builds a `where_document` clause matching documents that contain `text`.
+///
+/// The counterpart of chroma-go's `Contains(text)`.
+pub fn where_document_contains(text : String) -> Json {
+  Json::object({ "$contains": Json::string(text) })
+}
+
+///|
+/// Builds a `where_document` clause matching documents that do not contain
+/// `text`.
+pub fn where_document_not_contains(text : String) -> Json {
+  Json::object({ "$not_contains": Json::string(text) })
+}
+
+///|
+/// Builds a `where_document` clause matching documents by regular
+/// expression.
+pub fn where_document_regex(pattern : String) -> Json {
+  Json::object({ "$regex": Json::string(pattern) })
+}
+
+///|
+/// Combines `where_document` clauses with `$and`.
+pub fn where_document_and(clauses : Array[Json]) -> Json {
+  Json::object({ "$and": Json::array(clauses) })
+}
+
+///|
+/// Combines `where_document` clauses with `$or`.
+pub fn where_document_or(clauses : Array[Json]) -> Json {
+  Json::object({ "$or": Json::array(clauses) })
 }

@@ -24,7 +24,8 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser; irm https://cli.moonbitlang
 Then check what you got and refresh the dependency index:
 
 ```bash
-moon version --all      # the module is developed against 0.1.20261012
+moon version --all      # the module is developed against 0.1.20261012;
+                        # moonc must be >= 0.10.14
 moon update
 ```
 
@@ -98,8 +99,21 @@ integer the count endpoints return, and the `new_metadata` field on
 `modify_collection` were all found by a live server, not by the unit suite.
 If your change touches the wire format, add or adjust a live test.
 
+The API shape follows chroma-go's `pkg/api/v2`; when adding a method, mirror
+the Go name and options so a reader can map one to the other, and update the
+mapping table in the README and [`chroma-api-coverage.md`](chroma-api-coverage.md).
+
 Set `CHROMA_TEST_RUN_ID` when several jobs share one server; each run
 namespaces its collection names with it so parallel runs cannot collide.
+
+MoonBit's test runner executes tests concurrently, which rules out asserting on
+a database-wide number in `default_database`: `collections_count` and the
+listing see every other test creating and dropping collections mid-assertion
+(this is what made `count_collections counts ...` fail intermittently in CI).
+Such a test uses `isolated_client`, which creates a tenant/database of its own
+through `create_database_async` and works there. Chroma does not create a
+database on demand — writing into a missing one is a 400 — so isolation needs
+that call, not just a different `Config::database`.
 
 ## Coverage
 
@@ -146,6 +160,8 @@ second table.
   reviewed on its own. Keep it that way.
 - **Doc comments on public API.** Every `pub` item gets a doc comment — the
   first line is a one-sentence summary, then a blank `///` line, then the rest.
+  Two names for one value are not two doc comments: if an item only exists to
+  spell a call differently, fold it into the original.
   The library's API reference is generated from these with `moon doc`. Write
   down *why* a thing behaves the way it does (a protocol quirk, a rejected
   alternative) rather than restating the signature.
@@ -153,6 +169,9 @@ second table.
 - **Packages are named by content**, not by Go-style visibility. A package is
   `http`, never `internal/http`. Do not introduce `internal/` or `pkg/`
   directories.
+- **README code blocks compile.** No `moonbit nocheck` fences: every block in
+  `README.mbt.md` has a copy in `readme_test.mbt`, and `moon check` type-checks
+  both. When a block changes in the README, change it there too.
 - **Format before committing**: `moon fmt`.
 - **Interfaces are checked in.** After a change, run `moon info && moon fmt`
   and review the `.mbti` diff. If the diff is empty, the change was not visible
