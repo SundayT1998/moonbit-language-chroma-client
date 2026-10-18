@@ -35,6 +35,33 @@ fn[T] ChromaClient::database_prefix(self : ChromaClient[T]) -> String {
 }
 
 ///|
+/// The headers every request starts from: the JSON content type, the
+/// configured headers, and the deadline from `Config::timeout_ms`.
+///
+/// The deadline is a header because the client owns no socket: it is the
+/// contract `TimeoutTransport` and `AsyncHttpTransport` read (see
+/// `request_timeout_ms`). Stamping it here rather than only in the wrapper is
+/// what makes `Config::timeout_ms` mean something for a plain client — a
+/// configured deadline used to be silently dropped, because nothing on the
+/// default path set the header.
+///
+/// A caller that put the header in `Config::headers` by hand keeps their
+/// value: `timeout_ms <= 0` stamps nothing at all.
+fn[T] ChromaClient::request_headers(
+  self : ChromaClient[T],
+) -> Map[String, String] {
+  let headers : Map[String, String] = { "content-type": "application/json" }
+  for entry in self.config.headers {
+    let (key, value) = entry
+    headers[key] = value
+  }
+  if self.config.timeout_ms > 0 && !headers.contains(TIMEOUT_HEADER) {
+    headers[TIMEOUT_HEADER] = self.config.timeout_ms.to_string()
+  }
+  headers
+}
+
+///|
 /// The largest response body the client will decode.
 ///
 /// The client reads a whole body into one `String`, and MoonBit strings are
@@ -58,11 +85,7 @@ fn[T : Transport] ChromaClient::send(
   path : String,
   body~ : Json = Json::null(),
 ) -> Response raise ChromaError {
-  let headers : Map[String, String] = { "content-type": "application/json" }
-  for entry in self.config.headers {
-    let (key, value) = entry
-    headers[key] = value
-  }
+  let headers = self.request_headers()
   let payload = match verb {
     Get | Delete => None
     _ => Some(body.stringify())

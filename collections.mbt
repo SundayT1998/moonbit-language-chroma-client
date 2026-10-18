@@ -250,10 +250,30 @@ pub fn[T : Transport] ChromaClient::create_database(
   ignore(
     self.send_json(
       Post,
-      "tenants/" + encode_path_segment(self.config.tenant) + "/databases",
-      body=Json::object({ "name": Json::string(self.config.database) }),
+      self.create_database_path(),
+      body=self.create_database_body(),
     ),
   )
+}
+
+///|
+/// The path `POST /tenants/{tenant}/databases` lives at.
+///
+/// A database is created under a tenant, not under a database, so this is the
+/// one resource path that does not start with `database_prefix`. The async
+/// twin builds it the same way, through this function.
+fn[T] ChromaClient::create_database_path(self : ChromaClient[T]) -> String {
+  "tenants/" + encode_path_segment(self.config.tenant) + "/databases"
+}
+
+///|
+/// The body of a `create_database` request: the database's name.
+///
+/// Chroma reads `name` here, not `database`, and the name comes from the
+/// client's own config — there is no argument, because a client can only
+/// prepare the namespace it is pointed at.
+fn[T] ChromaClient::create_database_body(self : ChromaClient[T]) -> Json {
+  Json::object({ "name": Json::string(self.config.database) })
 }
 
 ///|

@@ -191,3 +191,100 @@ test "an inner transport's parsed error is not flattened into Transport" {
     _ => fail("expected the inner Api error to survive composition")
   }
 }
+
+///|
+test "retry replaces the delay header on every attempt" {
+  // The header is recomputed per attempt rather than accumulated, so the
+  // second retry must show the second delay, not the first one added to it.
+  let inner = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(503, "{\"error\":\"Unavailable\"}"),
+    @chroma-client.Response::json(503, "{\"error\":\"Unavailable\"}"),
+    @chroma-client.Response::json(200, "{\"count\":1}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    @chroma-client.RetryTransport::new(
+      inner,
+      policy=@chroma-client.RetryPolicy::new(
+        enabled=true,
+        initial_delay_ms=100,
+        backoff_factor=2.0,
+      ),
+    ),
+  )
+  assert_eq(client.count_collections(), 1)
+  let observed = inner.observed()
+  assert_eq(observed.length(), 3)
+  // `MemoryTransport` records the request it was handed, and the retry loop
+  // mutates that very map between attempts, so both entries end up showing the
+  // delay of the *last* retry. That is a property of the double, not of the
+  // header: a real transport reads it when it sends. What this pins is that
+  // the delay is recomputed per attempt rather than accumulated.
+  assert_eq(
+    observed[1].headers.get(@chroma-client.RETRY_DELAY_HEADER),
+    Some("200"),
+  )
+  assert_eq(
+    observed[2].headers.get(@chroma-client.RETRY_DELAY_HEADER),
+    Some("200"),
+  )
+}
+
+///|
+test "a retried request keeps the deadline it was given" {
+  // The retry path copies the request and adds a delay; dropping the deadline
+  // on the way would turn a bounded call into an unbounded one.
+  let inner = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(429, "{\"error\":\"RateLimited\"}"),
+    @chroma-client.Response::json(200, "{\"count\":1}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    @chroma-client.RetryTransport::new(
+      inner,
+      policy=@chroma-client.RetryPolicy::new(enabled=true),
+    ),
+  )
+  assert_eq(client.count_collections(), 1)
+  for request in inner.observed() {
+    assert_eq(request.headers.get(@chroma-client.TIMEOUT_HEADER), Some("30000"))
+  }
+}
+
+///|
+test "a disabled policy sends exactly one request" {
+  let inner = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    @chroma-client.RetryTransport::new(
+      inner,
+      policy=@chroma-client.RetryPolicy::new(enabled=false),
+    ),
+  )
+  let result = try_catch(() => ignore(client.count_collections()))
+  assert_true(result is Err(Api(_)))
+  assert_eq(inner.observed().length(), 1)
+}
+
+///|
+test "request_retry_delay_ms reads the delay and ignores junk" {
+  let with_delay = @chroma-client.Request::{
+    verb: Post,
+    url: "http://localhost/api/v2/heartbeat",
+    headers: Map::from_array([(@chroma-client.RETRY_DELAY_HEADER, "250")]),
+    body: None,
+  }
+  assert_eq(@chroma-client.request_retry_delay_ms(with_delay), Some(250))
+  let junk = {
+    ..with_delay,
+    headers: Map::from_array([(@chroma-client.RETRY_DELAY_HEADER, "soon")]),
+  }
+  assert_eq(@chroma-client.request_retry_delay_ms(junk), None)
+  let bare = { ..with_delay, headers: Map([]), }
+  assert_eq(@chroma-client.request_retry_delay_ms(bare), None)
+  // A zero delay is "no wait", not "wait forever".
+  let zero = {
+    ..with_delay,
+    headers: Map::from_array([(@chroma-client.RETRY_DELAY_HEADER, "0")]),
+  }
+  assert_eq(@chroma-client.request_retry_delay_ms(zero), None)
+}

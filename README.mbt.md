@@ -148,8 +148,11 @@ async fn filtered_get(
 }
 ```
 
-`with_metadata` is a one-key equality test. For anything richer, the `where_*`
-helpers build the JSON chroma-go's typed clauses build:
+`with_metadata` is a one-key equality test. Repeated calls accumulate the way
+chroma-go's `WithWhere(EqString(..))` options do — the clause above is
+`{"source": {"$eq": "handbook"}}`, and adding a second key narrows the result
+rather than replacing the first. For anything richer, the `where_*` helpers
+build the JSON chroma-go's typed clauses build:
 
 ```moonbit nocheck
 ///|
@@ -288,26 +291,50 @@ All four return a copy, so the original configuration is never mutated.
 ## Timeouts
 
 The client builds and decodes; the transport owns the socket. So the client
-cannot cancel a read by itself — that is the HTTP stack's job.
-`TimeoutTransport` makes the deadline explicit instead: it stamps
-`x-chroma-timeout-ms` on every request, and the transport is expected to honour
-it.
+cannot cancel a read by itself — that is the HTTP stack's job. The deadline
+travels as `x-chroma-timeout-ms`, and **the bundled `AsyncHttpTransport`
+honours it** with a real `@async.with_timeout` around the whole exchange
+(connect, send, read). A timeout surfaces as `ChromaError::Transport`.
+
+The simplest way to set one is on the config; the default is 30 seconds, and a
+`timeout_ms` of `0` or less means "no deadline":
 
 ```moonbit nocheck
 ///|
 let timed_client = ChromaClient::new(
-  TimeoutTransport::new(AsyncHttpTransport::new(), 5000),
+  AsyncHttpTransport::new(),
+  config=Config::new(endpoint="http://localhost:8000", timeout_ms=500),
 )
 ```
 
-`TimeoutTransport` wraps the synchronous `Transport` trait, so it composes with
-`MemoryTransport` or your own stack. On the async side, set `Config::timeout_ms`
-instead: `AsyncHttpTransport` sends no deadline of its own, so the value is
-carried in the config and available to a transport that reads it
-(`TimeoutTransport::from_config` does the wrapping for you).
+`Config::timeout_ms` is stamped on every request by the client itself, so the
+value reaches the transport whether or not you wrap anything. To change it
+after construction, `Config::with_timeout_ms` returns a copy; to build a
+transport straight from a config, `AsyncHttpTransport::from_config(config)`
+returns a `TimeoutAsyncTransport` wrapping it.
 
-A `timeout_ms` of `0` or less disables the wrapper and passes requests
-through untouched.
+`TimeoutTransport` is the synchronous counterpart — it wraps `Transport`, so it
+composes with `MemoryTransport` or your own stack. **It does not fit
+`AsyncHttpTransport`**, which needs an `AsyncTransport`: the type checker
+refuses that mix rather than silently ignoring the deadline, which is why the
+example above passes the config instead.
+
+```moonbit nocheck
+///|
+let timed_sync_client = ChromaClient::new(
+  TimeoutTransport::new(MemoryTransport::new(), 5000),
+)
+```
+
+For the async side there is `TimeoutAsyncTransport`, which is what
+`AsyncHttpTransport::from_config` returns:
+
+```moonbit nocheck
+///|
+let timed_async_client = ChromaClient::new(
+  TimeoutAsyncTransport::new(AsyncHttpTransport::new(), 5000),
+)
+```
 
 ## Counting and previewing
 
@@ -453,9 +480,11 @@ let retrying_client = ChromaClient::new(
 
 `RetryTransport` wraps the synchronous `Transport` trait, so it composes with
 `MemoryTransport` or your own stack — put it around whatever transport you
-write. It never sleeps. Each retry is announced through `on_retry(attempt, delay_ms, error)`,
-and the delay is stamped on the request as `x-chroma-retry-delay-ms` for a
-transport that can wait:
+write. It never sleeps itself. Each retry is announced through
+`on_retry(attempt, delay_ms, error)`, and the delay is stamped on the request as
+`x-chroma-retry-delay-ms`; the bundled `AsyncHttpTransport` is what actually
+waits, before it sends. A transport that ignores the header just re-sends back
+to back:
 
 ```moonbit nocheck
 ///|

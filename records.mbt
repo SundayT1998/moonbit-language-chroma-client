@@ -148,6 +148,14 @@ pub fn Filter::new(
 
 ///|
 /// Adds a metadata equality condition to the filter.
+///
+/// Repeated calls accumulate instead of replacing each other, the way
+/// chroma-go's `WithWhere(EqString(k, v))` options append to the same
+/// `where` clause: `with_metadata("a", ..).with_metadata("b", ..)` matches
+/// records where both hold, not just the last one. Keys are plain object
+/// keys, so calling it twice with the *same* key keeps both conditions in the
+/// clause and the server rejects it — use `where_and` with two `$eq` on one
+/// key if you need that.
 pub fn Filter::with_metadata(
   self : Filter,
   key : String,
@@ -155,9 +163,23 @@ pub fn Filter::with_metadata(
 ) -> Filter {
   let inner : Map[String, Json] = Map([])
   inner["$eq"] = value.to_json()
-  let outer : Map[String, Json] = Map([])
-  outer[key] = Json::object(inner)
-  let clause = Json::object(outer)
+  let clause = match self.where_clause {
+    Some(Json::Object(fields)) => {
+      // Copy first: the filter a caller already holds must not change under
+      // them, and a served response's JSON may be shared.
+      let merged = fields.copy()
+      merged[key] = Json::object(inner)
+      Json::object(merged)
+    }
+    // A non-object `where` is not something Chroma accepts; starting a fresh
+    // clause here would silently drop it, so it is overwritten only because
+    // there is nothing sane to merge into.
+    _ => {
+      let fresh : Map[String, Json] = Map([])
+      fresh[key] = Json::object(inner)
+      Json::object(fresh)
+    }
+  }
   { ..self, where_clause: Some(clause), }
 }
 

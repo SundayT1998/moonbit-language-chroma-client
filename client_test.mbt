@@ -481,12 +481,76 @@ test "timeout transport passes requests through when disabled" {
       inner,
       @chroma-client.Config::new(timeout_ms=0),
     ),
+    config=@chroma-client.Config::new(timeout_ms=0),
   )
   ignore(client.count_collections())
   assert_eq(
     inner.last_request().unwrap().headers.get(@chroma-client.TIMEOUT_HEADER),
     None,
   )
+}
+
+///|
+test "Config::timeout_ms reaches the wire without a wrapper" {
+  // A configured deadline used to be dropped: only `TimeoutTransport` stamped
+  // the header, and a plain client wrapped in nothing had no deadline at all.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"count\":0}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new(timeout_ms=750),
+  )
+  ignore(client.count_collections())
+  assert_eq(
+    transport.last_request().unwrap().headers.get(@chroma-client.TIMEOUT_HEADER),
+    Some("750"),
+  )
+}
+
+///|
+test "a non-positive timeout_ms stamps no deadline" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"count\":0}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new(timeout_ms=0),
+  )
+  ignore(client.count_collections())
+  assert_eq(
+    transport.last_request().unwrap().headers.get(@chroma-client.TIMEOUT_HEADER),
+    None,
+  )
+}
+
+///|
+test "an explicit timeout header in Config::headers wins over timeout_ms" {
+  // Someone putting the header in by hand means it: the config value must not
+  // overwrite what they wrote.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"count\":0}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new(timeout_ms=750, headers={
+      "x-chroma-timeout-ms": "42",
+    }),
+  )
+  ignore(client.count_collections())
+  assert_eq(
+    transport.last_request().unwrap().headers.get(@chroma-client.TIMEOUT_HEADER),
+    Some("42"),
+  )
+}
+
+///|
+test "with_timeout_ms returns a copy" {
+  let base = @chroma-client.Config::new()
+  let timed = base.with_timeout_ms(1000)
+  assert_eq(timed.timeout_ms, 1000)
+  assert_eq(base.timeout_ms, 30000)
+  assert_eq(timed.endpoint, base.endpoint)
 }
 
 ///|
@@ -975,4 +1039,126 @@ test "identity defaults every field a quiet server omits" {
   assert_eq(identity.databases, [])
   // A server without authentication answers a body with no identity at all.
   assert_eq(client.identity().user_id, "")
+}
+
+///|
+test "request_timeout_ms reads the deadline and ignores junk" {
+  let timed = @chroma-client.Request::{
+    verb: Get,
+    url: "http://localhost/api/v2/heartbeat",
+    headers: Map::from_array([(@chroma-client.TIMEOUT_HEADER, "5000")]),
+    body: None,
+  }
+  assert_eq(@chroma-client.request_timeout_ms(timed), Some(5000))
+  let bare = { ..timed, headers: Map([]), }
+  assert_eq(@chroma-client.request_timeout_ms(bare), None)
+  let junk = {
+    ..timed,
+    headers: Map::from_array([(@chroma-client.TIMEOUT_HEADER, "soon")]),
+  }
+  assert_eq(@chroma-client.request_timeout_ms(junk), None)
+}
+
+///|
+test "without_internal_headers strips the transport-only headers" {
+  // Both headers are addressed to the transport; a proxy in front of Chroma is
+  // free to reject an unknown one, so a real transport sends the stripped copy.
+  let request = @chroma-client.Request::{
+    verb: Post,
+    url: "http://localhost/api/v2/heartbeat",
+    headers: Map::from_array([
+      ("content-type", "application/json"),
+      (@chroma-client.TIMEOUT_HEADER, "5000"),
+      (@chroma-client.RETRY_DELAY_HEADER, "100"),
+    ]),
+    body: None,
+  }
+  let stripped = @chroma-client.without_internal_headers(request)
+  assert_eq(stripped.headers.get(@chroma-client.TIMEOUT_HEADER), None)
+  assert_eq(stripped.headers.get(@chroma-client.RETRY_DELAY_HEADER), None)
+  assert_eq(stripped.headers.get("content-type"), Some("application/json"))
+  // The original is untouched.
+  assert_eq(request.headers.length(), 3)
+}
+
+///|
+test "create_database posts the configured database name to its tenant" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new(tenant="acme", database="prod db"),
+  )
+  client.create_database()
+  let request = transport.last_request().unwrap()
+  assert_eq(request.verb, Post)
+  // The space in the database name is a body value, not a path segment: only
+  // the tenant is percent-encoded into the URL.
+  assert_eq(request.url, "http://localhost:8000/api/v2/tenants/acme/databases")
+  assert_eq(request.body.unwrap(), "{\"name\":\"prod db\"}")
+}
+
+///|
+test "create_database surfaces a 409 from an existing database" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      409, "{\"error\":\"UniqueConstraintError\",\"message\":\"exists\"}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = try_catch(() => client.create_database())
+  match result {
+    Err(Api(error)) => {
+      assert_eq(error.status, 409)
+      assert_eq(error.message, "exists")
+    }
+    _ => fail("expected a parsed 409")
+  }
+}
+
+///|
+test "with_metadata accumulates keys instead of replacing them" {
+  // chroma-go's `WithWhere(EqString(..))` options stack, so the second key has
+  // to narrow the first rather than overwrite it.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[]}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let filter = @chroma-client.Filter::new()
+    .with_metadata("topic", MString("ai"))
+    .with_metadata("lang", MString("moonbit"))
+  ignore(client.get("c1", filter~))
+  let body = @json.parse(transport.last_request().unwrap().body.unwrap())
+  assert_eq(
+    required_object(body, "where"),
+    @json.parse("{\"topic\":{\"$eq\":\"ai\"},\"lang\":{\"$eq\":\"moonbit\"}}"),
+  )
+}
+
+///|
+test "with_metadata does not mutate the filter it was called on" {
+  let base = @chroma-client.Filter::new().with_metadata("a", MString("1"))
+  let extended = base.with_metadata("b", MString("2"))
+  assert_eq(base.where_clause, Some(@json.parse("{\"a\":{\"$eq\":\"1\"}}")))
+  assert_eq(
+    extended.where_clause,
+    Some(@json.parse("{\"a\":{\"$eq\":\"1\"},\"b\":{\"$eq\":\"2\"}}")),
+  )
+}
+
+///|
+test "with_metadata starts a clause when there is none to extend" {
+  let filter = @chroma-client.Filter::new().with_metadata("a", MInt(1))
+  assert_eq(filter.where_clause, Some(@json.parse("{\"a\":{\"$eq\":1}}")))
+}
+
+///|
+test "with_metadata replaces a where clause that is not an object" {
+  // Nothing sane to merge into: `where` has to be an object for Chroma, and a
+  // caller who passed a JSON string by hand gets a clause rather than a crash.
+  let filter = @chroma-client.Filter::new(
+    where_clause=Some(@json.parse("\"not a clause\"")),
+  ).with_metadata("a", MBool(true))
+  assert_eq(filter.where_clause, Some(@json.parse("{\"a\":{\"$eq\":true}}")))
 }

@@ -171,7 +171,10 @@ second table.
   directories.
 - **README code blocks compile.** No `moonbit nocheck` fences: every block in
   `README.mbt.md` has a copy in `readme_test.mbt`, and `moon check` type-checks
-  both. When a block changes in the README, change it there too.
+  both. `readme_test.mbt` is listed in `moon.pkg`'s `options(targets:)` like the
+  other backend-specific files, so a `wasm-gc` build of the README examples does
+  not pull in the sockets and timers of `moonbitlang/async`. When a block
+  changes in the README, change it there too.
 - **Format before committing**: `moon fmt`.
 - **Interfaces are checked in.** After a change, run `moon info && moon fmt`
   and review the `.mbti` diff. If the diff is empty, the change was not visible
