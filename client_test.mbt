@@ -1130,9 +1130,14 @@ test "with_metadata accumulates keys instead of replacing them" {
     .with_metadata("lang", MString("moonbit"))
   ignore(client.get("c1", filter~))
   let body = @json.parse(transport.last_request().unwrap().body.unwrap())
+  // Two sibling keys are not a conjunction to Chroma: a flat `where` with more
+  // than one key is answered with 400 "Invalid where clause". `$and` is the
+  // only shape the server accepts for two conditions.
   assert_eq(
     required_object(body, "where"),
-    @json.parse("{\"topic\":{\"$eq\":\"ai\"},\"lang\":{\"$eq\":\"moonbit\"}}"),
+    @json.parse(
+      "{\"$and\":[{\"topic\":{\"$eq\":\"ai\"}},{\"lang\":{\"$eq\":\"moonbit\"}}]}",
+    ),
   )
 }
 
@@ -1143,7 +1148,11 @@ test "with_metadata does not mutate the filter it was called on" {
   assert_eq(base.where_clause, Some(@json.parse("{\"a\":{\"$eq\":\"1\"}}")))
   assert_eq(
     extended.where_clause,
-    Some(@json.parse("{\"a\":{\"$eq\":\"1\"},\"b\":{\"$eq\":\"2\"}}")),
+    Some(
+      @json.parse(
+        "{\"$and\":[{\"a\":{\"$eq\":\"1\"}},{\"b\":{\"$eq\":\"2\"}}]}",
+      ),
+    ),
   )
 }
 
@@ -1154,11 +1163,36 @@ test "with_metadata starts a clause when there is none to extend" {
 }
 
 ///|
-test "with_metadata replaces a where clause that is not an object" {
-  // Nothing sane to merge into: `where` has to be an object for Chroma, and a
-  // caller who passed a JSON string by hand gets a clause rather than a crash.
+test "with_metadata keeps a clause it cannot merge into as a conjunct" {
+  // A non-object `where` is not something Chroma accepts, but dropping it
+  // would silently widen the filter; keeping it as an `$and` operand makes the
+  // server reject the request instead of returning records the caller meant to
+  // filter out.
   let filter = @chroma-client.Filter::new(
     where_clause=Some(@json.parse("\"not a clause\"")),
   ).with_metadata("a", MBool(true))
-  assert_eq(filter.where_clause, Some(@json.parse("{\"a\":{\"$eq\":true}}")))
+  assert_eq(
+    filter.where_clause,
+    Some(@json.parse("{\"$and\":[\"not a clause\",{\"a\":{\"$eq\":true}}]}")),
+  )
+}
+
+///|
+test "with_metadata keeps a hand-written conjunction flat" {
+  let filter = @chroma-client.Filter::new(
+    where_clause=Some(
+      @chroma-client.where_and([
+        @json.parse("{\"a\":{\"$eq\":1}}"),
+        @json.parse("{\"b\":{\"$eq\":2}}"),
+      ]),
+    ),
+  ).with_metadata("c", MInt(3))
+  assert_eq(
+    filter.where_clause,
+    Some(
+      @json.parse(
+        "{\"$and\":[{\"a\":{\"$eq\":1}},{\"b\":{\"$eq\":2}},{\"c\":{\"$eq\":3}}]}",
+      ),
+    ),
+  )
 }

@@ -711,14 +711,14 @@ test "the where and where_document helpers cover every operator" {
 }
 
 ///|
-test "include sets report whether they ask for anything" {
-  assert_true(@chroma-client.Include::ids_only().is_empty())
-  assert_true(!@chroma-client.Include::get_default().is_empty())
-  // A get with no requested columns sends no include array at all.
+test "an ids-only get asks for an empty include array" {
+  // Dropping `include` is not the same as sending `[]`: the server reads a
+  // missing field as `["documents", "metadatas"]` and returns columns the
+  // caller did not ask for.
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{\"ids\":[]}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
   ignore(client.get("c1", include_fields=@chroma-client.Include::ids_only()))
-  assert_eq(transport.last_request().unwrap().body.unwrap(), "{}")
+  assert_eq(transport.last_request().unwrap().body.unwrap(), "{\"include\":[]}")
 }

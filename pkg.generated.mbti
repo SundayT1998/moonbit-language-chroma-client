@@ -241,7 +241,6 @@ pub fn Include::default() -> Self
 pub fn Include::equal(Self, Self) -> Bool
 pub fn Include::get_default() -> Self
 pub fn Include::ids_only() -> Self
-pub fn Include::is_empty(Self) -> Bool
 pub fn Include::not_equal(Self, Self) -> Bool
 pub fn Include::to_repr(Self) -> @debug.Repr
 

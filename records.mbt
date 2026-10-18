@@ -152,33 +152,31 @@ pub fn Filter::new(
 /// Repeated calls accumulate instead of replacing each other, the way
 /// chroma-go's `WithWhere(EqString(k, v))` options append to the same
 /// `where` clause: `with_metadata("a", ..).with_metadata("b", ..)` matches
-/// records where both hold, not just the last one. Keys are plain object
-/// keys, so calling it twice with the *same* key keeps both conditions in the
-/// clause and the server rejects it — use `where_and` with two `$eq` on one
-/// key if you need that.
+/// records where both hold, not just the last one.
+///
+/// The second call wraps both tests in `$and`, because Chroma reads a flat
+/// object's keys as alternatives and rejects more than one of them outright
+/// ("Invalid where clause") rather than intersecting them. Calling it twice
+/// with the *same* key works too: the two tests end up as separate conjuncts
+/// and nothing is overwritten.
 pub fn Filter::with_metadata(
   self : Filter,
   key : String,
   value : MetadataValue,
 ) -> Filter {
-  let inner : Map[String, Json] = Map([])
-  inner["$eq"] = value.to_json()
   let clause = match self.where_clause {
-    Some(Json::Object(fields)) => {
-      // Copy first: the filter a caller already holds must not change under
-      // them, and a served response's JSON may be shared.
-      let merged = fields.copy()
-      merged[key] = Json::object(inner)
-      Json::object(merged)
+    // A clause this method built itself is already a conjunction: appending
+    // to its operand list keeps the shape flat instead of nesting `$and`s.
+    Some(Json::Object(fields)) if fields.contains("$and") => {
+      let operands = match fields.get("$and") {
+        Some(Json::Array(items)) => items
+        _ => []
+      }
+      operands.push(where_eq(key, value))
+      where_and(operands)
     }
-    // A non-object `where` is not something Chroma accepts; starting a fresh
-    // clause here would silently drop it, so it is overwritten only because
-    // there is nothing sane to merge into.
-    _ => {
-      let fresh : Map[String, Json] = Map([])
-      fresh[key] = Json::object(inner)
-      Json::object(fresh)
-    }
+    Some(previous) => where_and([previous, where_eq(key, value)])
+    None => where_eq(key, value)
   }
   { ..self, where_clause: Some(clause), }
 }
@@ -192,9 +190,9 @@ pub fn Filter::with_limit(self : Filter, limit : Int32) -> Filter {
 ///|
 /// Serializes the filter fields that are shared by get/update/delete.
 ///
-/// `include_fields` becomes get's `include` array; update and delete do not
-/// take an include set, so they pass `Include::ids_only()` and the field is
-/// omitted.
+/// `include_fields` becomes get's `include` array. Update and delete do not
+/// take an include set, so they pass `Include::ids_only()` and the server
+/// reads the empty array as "ids only".
 fn Filter::to_json(self : Filter, include_fields : Include) -> Json {
   let body : Map[String, Json] = Map([])
   match self.where_clause {
@@ -220,9 +218,7 @@ fn Filter::to_json(self : Filter, include_fields : Include) -> Json {
     Some(value) => body["offset"] = Json::number(value.to_double())
     None => ()
   }
-  if !include_fields.is_empty() {
-    body["include"] = include_fields.to_json()
-  }
+  body["include"] = include_fields.to_json()
   Json::object(body)
 }
 
