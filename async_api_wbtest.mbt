@@ -16,5 +16,5 @@ async test "async twins build the same bodies as their sync counterparts" {
   let identity = client.identity_async()
   assert_eq(identity.user_id, "u1")
   ignore(client.get_async("c1", include_fields=Include::ids_only()))
-  assert_eq(transport.last_request().unwrap().body.unwrap(), "{}")
+  assert_eq(transport.last_request().unwrap().body.unwrap(), "{\"include\":[]}")
 }

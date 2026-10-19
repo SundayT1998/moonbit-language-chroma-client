@@ -286,6 +286,209 @@ async test "peek returns at most the limit it was given" {
 }
 
 ///|
+async test "create_database is what makes a fresh namespace writable" {
+  guard chroma_endpoint() is Some(_) else { return }
+  // A database is not created on demand: writing into a missing one is a 400.
+  // This is the one call that prepares the namespace. It is used by
+  // `isolated_client` on every isolated test, but the 409 path and the
+  // "now writable" claim were never asserted. Names are random per run, so a
+  // leftovers from an interrupted run cannot turn the first call into a 409.
+  let name = isolated_name("create-database")
+  let client = ChromaClient::new(
+    AsyncHttpTransport::new(),
+    config=Config::new(
+      endpoint=chroma_endpoint().unwrap(),
+      tenant=name + "-tenant",
+      database=name,
+    ),
+  )
+  client.create_database_async()
+  // Creating it again is a 409, and callers rely on being able to tell that
+  // apart from a real failure.
+  let again = try_async(() => client.create_database_async())
+  match again {
+    Err(Api(error)) => assert_eq(error.status, 409)
+    Err(error) => fail("expected a 409, got " + error.to_string())
+    Ok(_) => fail("expected a 409 for the second create_database")
+  }
+  // The proof that the database exists is that a write into it succeeds: a
+  // missing database answers 400 here. This one is disposable, so the name can
+  // be picked freely.
+  let collection = client.create_collection_async(
+    "chroma-client-created-db-" + name,
+  )
+  assert_eq(client.count_async(collection.id), 0)
+  assert_eq(client.count_collections_async(), 1)
+}
+
+///|
+async test "preflight and identity answer on a plain server" {
+  guard chroma_endpoint() is Some(_) else { return }
+  let client = live_client()
+  // A server that does not implement pre-flight answers 404; both outcomes
+  // are "nothing to see", but a 5xx or a decode failure is not.
+  let checks = client.preflight_async() catch {
+    ChromaError::Api(error) if error.status == 404 => return
+    error => raise error
+  }
+  ignore(checks.max_batch_size)
+  // `auth/identity` returns an empty object without authentication, which
+  // decodes to blank fields rather than failing.
+  let identity = client.identity_async()
+  ignore(identity.user_id)
+}
+
+///|
+async test "get returns only the columns include asks for" {
+  guard chroma_endpoint() is Some(_) else { return }
+  with_collection("get-include", (client, collection) => {
+    client.add_async(collection.id, [
+      Record::of_embedding("a", [1.0, 0.0], metadata=[("k", MString("v"))]),
+    ])
+    // `ids_only` must not come back with documents or metadatas: the server
+    // decides which columns exist, so this is the one place the include array
+    // is really exercised.
+    let ids_only = client.get_async(
+      collection.id,
+      include_fields=Include::ids_only(),
+    )
+    assert_eq(ids_only.ids, ["a"])
+    assert_eq(ids_only.documents.length(), 0)
+    assert_eq(ids_only.metadatas.length(), 0)
+    // `Include::all()` brings the vector back.
+    let everything = client.get_async(
+      collection.id,
+      include_fields=Include::all(),
+    )
+    assert_eq(everything.embeddings[0], Some([1.0, 0.0]))
+    assert_eq(everything.metadatas[0], [("k", MString("v"))])
+  })
+}
+
+///|
+async test "get pages with limit and offset past the page size" {
+  guard chroma_endpoint() is Some(_) else { return }
+  with_collection("paging", (client, collection) => {
+    client.add_async(collection.id, [
+      Record::of_embedding("a", [1.0, 0.0]),
+      Record::of_embedding("b", [0.9, 0.1]),
+      Record::of_embedding("c", [0.0, 1.0]),
+    ])
+    // chroma-go's documented paging pattern: an offset larger than the page.
+    let page = client.get_async(
+      collection.id,
+      filter=Filter::new(limit=Some(1), offset=Some(2)),
+      include_fields=Include::ids_only(),
+    )
+    assert_eq(page.ids.length(), 1)
+    let first = client.get_async(
+      collection.id,
+      filter=Filter::new(limit=Some(2)),
+      include_fields=Include::ids_only(),
+    )
+    assert_eq(first.ids.length(), 2)
+  })
+}
+
+///|
+async test "a filter built with with_metadata accumulates keys" {
+  guard chroma_endpoint() is Some(_) else { return }
+  with_collection("filter-accumulate", (client, collection) => {
+    client.add_async(collection.id, [
+      Record::of_embedding("both", [1.0, 0.0], metadata=[
+        ("topic", MString("ai")),
+        ("lang", MString("moonbit")),
+      ]),
+      Record::of_embedding("topic-only", [1.0, 0.0], metadata=[
+        ("topic", MString("ai")),
+        ("lang", MString("rust")),
+      ]),
+    ])
+    // chroma-go's `WithWhere(EqString(..))` options stack; the second key must
+    // narrow the first rather than replace it.
+    let filtered = client.get_async(
+      collection.id,
+      filter=Filter::new()
+        .with_metadata("topic", MString("ai"))
+        .with_metadata("lang", MString("moonbit")),
+    )
+    assert_eq(filtered.ids, ["both"])
+  })
+}
+
+///|
+async test "update with a where clause patches the records it names" {
+  guard chroma_endpoint() is Some(_) else { return }
+  with_collection("update-where", (client, collection) => {
+    client.add_async(collection.id, [
+      Record::of_embedding("a", [1.0, 0.0], metadata=[("k", MString("old"))]),
+      Record::of_embedding("b", [0.0, 1.0], metadata=[("k", MString("old"))]),
+    ])
+    // An update that names records by `where` instead of `ids`: the server
+    // has to accept the clause on the update model.
+    client.update_async(
+      collection.id,
+      [
+        {
+          id: "a",
+          document: None,
+          embedding: None,
+          metadata: [("k", MString("new"))],
+        },
+      ],
+      filter=Filter::new(where_clause=Some(where_eq("k", MString("old")))),
+    )
+    let fetched = client.get_async(
+      collection.id,
+      filter=Filter::new(ids=["a"]),
+      include_fields=Include::get_default(),
+    )
+    assert_eq(fetched.metadatas[0], [("k", MString("new"))])
+  })
+}
+
+///|
+async test "delete honours a limit together with a where clause" {
+  guard chroma_endpoint() is Some(_) else { return }
+  with_collection("delete-limit", (client, collection) => {
+    client.add_async(collection.id, [
+      Record::of_embedding("a", [1.0, 0.0], metadata=[("k", MString("x"))]),
+      Record::of_embedding("b", [0.9, 0.1], metadata=[("k", MString("x"))]),
+    ])
+    // Chroma only accepts `limit` on a delete that also carries a clause;
+    // sending it without one is a 400 the client refuses locally.
+    client.delete_async(
+      collection.id,
+      filter=Filter::new(
+        where_clause=Some(where_eq("k", MString("x"))),
+        limit=Some(1),
+      ),
+    )
+    assert_eq(client.count_async(collection.id), 1)
+  })
+}
+
+///|
+async test "create_collection sends the configuration it was given" {
+  guard chroma_endpoint() is Some(_) else { return }
+  let client = live_client()
+  let name = unique_name("config")
+  defer (client.delete_collection_async(name) catch { _ => () })
+  // `configuration` is forwarded verbatim, so a space the server knows about
+  // has to come back on the collection it created.
+  let collection = client.create_collection_async(
+    name,
+    config=CollectionConfig::new(
+      configuration=Some(@json.parse("{\"hnsw\":{\"space\":\"cosine\"}}")),
+    ),
+  )
+  let fetched = client.get_collection_async(name).unwrap()
+  assert_eq(fetched.id, collection.id)
+  let configuration = fetched.configuration.stringify()
+  assert_true(configuration.contains("cosine"))
+}
+
+///|
 async test "an error status carries the server's message" {
   guard chroma_endpoint() is Some(_) else { return }
   // A malformed id makes Chroma answer 400 with a JSON envelope; the client

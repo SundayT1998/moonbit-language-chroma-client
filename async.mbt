@@ -24,11 +24,7 @@ async fn[T : AsyncTransport] ChromaClient::send_async(
   path : String,
   body~ : Json = Json::null(),
 ) -> Response raise ChromaError {
-  let headers : Map[String, String] = { "content-type": "application/json" }
-  for entry in self.config.headers {
-    let (key, value) = entry
-    headers[key] = value
-  }
+  let headers = self.request_headers()
   let payload = match verb {
     Get | Delete => None
     _ => Some(body.stringify())
@@ -343,8 +339,8 @@ pub async fn[T : AsyncTransport] ChromaClient::create_database_async(
   ignore(
     self.send_json_async(
       Post,
-      "tenants/" + encode_path_segment(self.config.tenant) + "/databases",
-      body=Json::object({ "name": Json::string(self.config.database) }),
+      self.create_database_path(),
+      body=self.create_database_body(),
     ),
   )
 }

@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/async",
   "moonbitlang/async/http" @ah,
   "moonbitlang/async/io" @aio,
   "moonbitlang/core/debug",
@@ -29,5 +30,6 @@ options(
     "scripted_transport_wbtest.mbt": [ "native", "wasm", "js" ],
     "transport_doubles_wbtest.mbt": [ "native", "wasm", "js" ],
     "bench_test.mbt": [ "native", "wasm", "js" ],
+    "readme_test.mbt": [ "native", "wasm", "js" ],
   },
 )

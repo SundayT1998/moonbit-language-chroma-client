@@ -93,6 +93,30 @@ impl AsyncTransport for FailingAsyncTransport with fn send_async(self, request) 
 }
 
 ///|
+/// Raises something that is not a `ChromaError` at all, so the client's
+/// catch-all arm is exercised: an unknown failure still has to reach the caller
+/// as a `ChromaError`, not escape the declared error type.
+struct ForeignErrorAsyncTransport {
+  message : String
+}
+
+///|
+fn ForeignErrorAsyncTransport::new(
+  message~ : String = "socket went away",
+) -> ForeignErrorAsyncTransport {
+  { message, }
+}
+
+///|
+impl AsyncTransport for ForeignErrorAsyncTransport with fn send_async(
+  self,
+  request,
+) {
+  ignore(request)
+  raise Failure::Failure(self.message)
+}
+
+///|
 /// The synchronous counterpart of `FailingAsyncTransport`, for the same
 /// reason: `MemoryTransport` cannot be made to raise.
 struct FailingTransport {

@@ -23,9 +23,27 @@ pub fn Collection::from_json(json : Json) -> Collection raise ChromaError {
     id: required_string(json, "id"),
     name: required_string(json, "name"),
     metadata: metadata_from_json(optional_object(json, "metadata")),
-    configuration: optional_object(json, "configuration"),
+    configuration: configuration_of(json),
     log_position,
     version,
+  }
+}
+
+///|
+/// Reads a collection's configuration out of a server response.
+///
+/// Chroma names the field `configuration_json`, not `configuration`: the
+/// server takes `configuration` on the way in and reports the resolved index
+/// options (with its defaults filled in) under `configuration_json` on the
+/// way out. Reading only `configuration` therefore always yielded an empty
+/// object, which made a create → get round-trip impossible to assert on. The
+/// `configuration` spelling is still accepted as a fallback for
+/// `CollectionConfig`-shaped payloads and older servers.
+fn configuration_of(json : Json) -> Json {
+  let reported = optional_object(json, "configuration_json")
+  match reported {
+    Json::Object(fields) if fields.length() > 0 => reported
+    _ => optional_object(json, "configuration")
   }
 }
 

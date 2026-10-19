@@ -23,7 +23,7 @@ The reference for the shape of each call is chroma-go's `pkg/api/v2`
 | `GET /pre-flight-checks` | `Client.PreFlight` | `preflight`, `preflight_async` |
 | `GET /auth/identity` | `Client.GetIdentity` | `identity`, `identity_async` |
 | `GET /collections` (+ `?limit&offset`) | `Client.ListCollections` | `list_collections(limit~, offset~)` (+ `_async`) |
-| `POST /tenants/{tenant}/databases` | `Client.CreateDatabase` | `create_database`, `create_database_async` |
+| `POST /tenants/{tenant}/databases` | `Client.CreateDatabase` | `create_database`, `create_database_async` (same path and body, built by one helper) |
 | `POST /collections` | `Client.CreateCollection`, `Client.GetOrCreateCollection` | `create_collection`, `get_or_create_collection` (+ `_async`) |
 | `GET /collections/{id}` | `Client.GetCollection` | `get_collection`, `get_collection_async` |
 | `DELETE /collections/{id}` | `Client.DeleteCollection` | `delete_collection`, `delete_collection_async` |
@@ -96,14 +96,19 @@ Some behaviour is not an endpoint but still has to be right:
 - **Authentication** — `Config::with_token` (Bearer) and `Config::with_basic_auth`,
   plus `with_header` / `with_headers` for anything else. These are request
   headers, so they cover every endpoint.
-- **Timeouts** — `timeout_ms` is stamped on requests as
-  `x-chroma-timeout-ms` by `TimeoutTransport`. The client itself does not own a
-  socket, so it cannot cancel a read; the wrapper makes the deadline part of the
-  request instead of pretending to enforce it.
+- **Timeouts** — `Config::timeout_ms` is stamped on every request as
+  `x-chroma-timeout-ms` by the client, so a plain client has a deadline without
+  a wrapper. `TimeoutTransport` (sync) and `TimeoutAsyncTransport` (async) stamp
+  the same header around a transport. The bundled `AsyncHttpTransport` is the
+  one that enforces it: it wraps the whole exchange in `@async.with_timeout` and
+  raises `Transport` on expiry. The header is stripped before the request goes
+  on the wire — Chroma does not implement it, the transport does.
 - **Retries** — `RetryTransport` retries 429 and 5xx according to a
   `RetryPolicy`, announces each attempt through `on_retry`, and stamps the
-  delay as `x-chroma-retry-delay-ms` for the transport to honour. A 4xx is
-  never retried.
+  delay as `x-chroma-retry-delay-ms`. It never sleeps itself; the bundled
+  `AsyncHttpTransport` reads that header and sleeps before sending, which is
+  the only place a wait can happen without blocking a caller that has no
+  runtime. A 4xx is never retried.
 - **Errors** — non-2xx answers are decoded into `ApiError` (`status`,
   `error_code`, `message`, `details`, `body`); a body that is not a Chroma
   error envelope becomes `ChromaError::Status`.
@@ -140,9 +145,17 @@ server, not by the unit suite.
 
 Every covered method has a unit test, and the ones whose request shape the
 server can silently reject — the columnar record body, the bare-integer count,
-`new_metadata` on `modify_collection`, the `limit` on `peek` — also have a live
-test. Add a live test when a change touches the wire format; a scripted
+`new_metadata` on `modify_collection`, the `limit` on `peek`, `create_database`,
+`include` on `get`, `limit`+`offset` paging, a `where` clause on `update`, a
+`limit` on `delete`, and the `configuration` of a created collection — also have
+a live test. Add a live test when a change touches the wire format; a scripted
 response cannot catch a field the server ignores.
+
+`chroma_wbtest.mbt` covers every endpoint above except `identity`, which is
+asserted only to the extent a server without authentication allows (it answers
+an empty object), and `preflight`, which a server without the endpoint answers
+with 404 — both are checked for "no unexpected failure" rather than for a
+value.
 
 The published examples in [`README.mbt.md`](../README.mbt.md) are compiled by
 `moon check` as well: `readme_test.mbt` holds a copy of every code block, so a

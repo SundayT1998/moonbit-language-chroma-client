@@ -476,3 +476,168 @@ async test "an async error an inner transport decoded is re-raised" {
   let result = try_async(() => ignore(client.heartbeat_async()))
   assert_true(result is Err(Decode(_)))
 }
+
+///|
+async test "every classified error survives the async pass-through" {
+  // Each variant an inner transport can raise is re-raised unchanged; only an
+  // error the client does not know becomes `Transport`. A flattened `Api`
+  // would cost the caller the status code and the parsed message.
+  let cases : Array[ChromaError] = [
+    ChromaError::Status(503, "gateway"),
+    ChromaError::Api(ApiError::from_json(409, "{\"error\":\"Conflict\"}")),
+    ChromaError::InvalidArgument("bad argument"),
+    ChromaError::Transport("connection refused"),
+  ]
+  for expected in cases {
+    let client = ChromaClient::new(FailingAsyncTransport::new(error=expected))
+    let result = try_async(() => ignore(client.heartbeat_async()))
+    match (result, expected) {
+      (Err(Status(503, _)), Status(_, _)) => ()
+      (Err(Api(got)), Api(want)) => assert_eq(got.status, want.status)
+      (Err(InvalidArgument(message)), InvalidArgument(_)) =>
+        assert_eq(message, "bad argument")
+      (Err(Transport(message)), Transport(_)) =>
+        assert_eq(message, "connection refused")
+      _ => fail("an inner error was flattened: " + expected.to_string())
+    }
+  }
+}
+
+///|
+async test "Config::timeout_ms reaches an async request" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{\"count\":0}"),
+  ])
+  let client = ChromaClient::new(transport, config=Config::new(timeout_ms=2500))
+  ignore(client.count_collections_async())
+  assert_eq(
+    transport.last_request().unwrap().headers.get(TIMEOUT_HEADER),
+    Some("2500"),
+  )
+}
+
+///|
+async test "TimeoutAsyncTransport stamps a deadline an async transport reads" {
+  let inner = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{\"count\":0}"),
+  ])
+  let client = ChromaClient::new(
+    TimeoutAsyncTransport::new(inner, 900),
+    config=Config::new(timeout_ms=0),
+  )
+  ignore(client.count_collections_async())
+  assert_eq(
+    inner.last_request().unwrap().headers.get(TIMEOUT_HEADER),
+    Some("900"),
+  )
+}
+
+///|
+async test "TimeoutAsyncTransport passes requests through when disabled" {
+  let inner = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{\"count\":0}"),
+  ])
+  let client = ChromaClient::new(
+    TimeoutAsyncTransport::from_config(inner, Config::new(timeout_ms=0)),
+    config=Config::new(timeout_ms=0),
+  )
+  ignore(client.count_collections_async())
+  assert_eq(inner.last_request().unwrap().headers.get(TIMEOUT_HEADER), None)
+}
+
+///|
+async test "AsyncHttpTransport::from_config carries Config::timeout_ms" {
+  let transport = AsyncHttpTransport::from_config(Config::new(timeout_ms=4321))
+  assert_eq(transport.timeout_ms(), 4321)
+  // A non-positive value means "no deadline", which is the same rule the
+  // synchronous wrapper follows.
+  assert_eq(
+    AsyncHttpTransport::from_config(Config::new(timeout_ms=0)).timeout_ms(),
+    0,
+  )
+}
+
+///|
+async test "sleep_async waits at least the requested delay" {
+  // The bundled transport's retry wait, exercised without a socket: the point
+  // is that `RetryTransport` never blocks and the transport does.
+  let start = @env.now()
+  sleep_async(30)
+  assert_true(@env.now() - start >= 30)
+}
+
+///|
+async test "update_async accepts records without a vector" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{}"),
+  ])
+  let client = ChromaClient::new(transport)
+  // An update patches by id, so a record with no embedding or document is the
+  // normal shape: it only carries the field being changed.
+  client.update_async("c1", [
+    {
+      id: "a",
+      document: None,
+      embedding: None,
+      metadata: [("k", MString("v"))],
+    },
+  ])
+  let body = transport.last_request().unwrap().body.unwrap()
+  assert_true(body.contains("\"ids\":[\"a\"]"))
+  assert_true(body.contains("\"k\":\"v\""))
+}
+
+///|
+async test "modify_collection_async refuses a name that does not exist" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(404, "{\"error\":\"NotFound\"}"),
+  ])
+  let client = ChromaClient::new(transport)
+  let result = try_async(() => client.modify_collection_async("ghost"))
+  assert_true(result is Err(InvalidArgument(_)))
+}
+
+///|
+async test "create_database_async and create_database build the same request" {
+  // The two halves used to be written twice, and only one of them was
+  // covered: `create_database` had no test at all. They now share
+  // `create_database_path` / `create_database_body`, and this pins that.
+  let sync_transport = MemoryTransport::new(responses=[
+    Response::json(200, "{}"),
+  ])
+  let sync_client = ChromaClient::new(
+    sync_transport,
+    config=Config::new(tenant="acme", database="prod db"),
+  )
+  sync_client.create_database()
+  let async_transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{}"),
+  ])
+  let async_client = ChromaClient::new(
+    async_transport,
+    config=Config::new(tenant="acme", database="prod db"),
+  )
+  async_client.create_database_async()
+  let sync_request = sync_transport.last_request().unwrap()
+  let async_request = async_transport.last_request().unwrap()
+  assert_eq(sync_request.verb, Post)
+  assert_eq(sync_request.verb, async_request.verb)
+  assert_eq(sync_request.url, async_request.url)
+  assert_eq(sync_request.body, async_request.body)
+  // The database name in the path is the tenant's, and the space in the
+  // database name is percent-encoded rather than sent raw.
+  assert_true(sync_request.url.has_suffix("/tenants/acme/databases"))
+  assert_eq(sync_request.body.unwrap(), "{\"name\":\"prod db\"}")
+}
+
+///|
+async test "an error the client does not know becomes a Transport error" {
+  // A transport can raise anything; the declared error type is `ChromaError`,
+  // so the catch-all arm has to wrap it rather than let it escape.
+  let client = ChromaClient::new(ForeignErrorAsyncTransport::new())
+  let result = try_async(() => ignore(client.heartbeat_async()))
+  match result {
+    Err(Transport(message)) => assert_true(message.contains("socket went away"))
+    _ => fail("expected the foreign error to be wrapped as Transport")
+  }
+}

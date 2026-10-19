@@ -92,9 +92,30 @@ let _readme_authed_client : @chroma-client.ChromaClient[
 
 ///|
 let _readme_timed_client : @chroma-client.ChromaClient[
-  @chroma-client.TimeoutTransport[@chroma-client.AsyncHttpTransport],
+  @chroma-client.AsyncHttpTransport,
+] = @chroma-client.ChromaClient::new(
+  @chroma-client.AsyncHttpTransport::new(),
+  config=@chroma-client.Config::new(
+    endpoint="http://localhost:8000",
+    timeout_ms=500,
+  ),
+)
+
+///|
+let _readme_timed_sync_client : @chroma-client.ChromaClient[
+  @chroma-client.TimeoutTransport[@chroma-client.MemoryTransport],
 ] = @chroma-client.ChromaClient::new(
   @chroma-client.TimeoutTransport::new(
+    @chroma-client.MemoryTransport::new(),
+    5000,
+  ),
+)
+
+///|
+let _readme_timed_async_client : @chroma-client.ChromaClient[
+  @chroma-client.TimeoutAsyncTransport[@chroma-client.AsyncHttpTransport],
+] = @chroma-client.ChromaClient::new(
+  @chroma-client.TimeoutAsyncTransport::new(
     @chroma-client.AsyncHttpTransport::new(),
     5000,
   ),

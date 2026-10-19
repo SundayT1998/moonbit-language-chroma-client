@@ -42,14 +42,12 @@ pub fn Include::ids_only() -> Include {
 }
 
 ///|
-/// Whether the set asks for at least one column, i.e. whether it is worth
-/// sending as an `include` array.
-pub fn Include::is_empty(self : Include) -> Bool {
-  !(self.documents || self.embeddings || self.metadatas || self.distances)
-}
-
-///|
 /// Renders the include set as the JSON array Chroma expects.
+///
+/// An empty array is a valid and meaningful request -- it means "ids only" --
+/// so it is always sent rather than dropped. Omitting `include` is not the
+/// same thing: Chroma then falls back to `["documents", "metadatas"]` and
+/// hands back columns the caller did not ask for.
 fn Include::to_json(self : Include) -> Json {
   let items : Array[Json] = []
   if self.documents {
