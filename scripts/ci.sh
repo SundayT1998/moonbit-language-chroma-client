@@ -65,10 +65,11 @@ if has_step info; then
   # `moon info` is not the judge here for one specific reason: the builtin
   # integer type has two spellings, and which one a `.mbti` gets depends on the
   # compiler that rendered it (0.1.20261012 says `Int`, 0.1.20261016 says
-  # `Int32`) — the same type either way. The toolchain is pinned in
-  # `.cnb/Dockerfile` and `.github/workflows/ci.yml`, but a `.mbti` committed
-  # from a release that spells it differently is not wrong, and rewriting it on
-  # every toolchain bump is churn that hides real interface changes.
+  # `Int32`) — the same type either way. Both pipelines install whatever
+  # `scripts/install-moonbit.sh` gets and the file is checked in once, but a
+  # `.mbti` committed from a release that spells it differently is not wrong,
+  # and rewriting it on every toolchain bump is churn that hides real interface
+  # changes.
   #
   # What is checked instead: `moon info` is idempotent, so a `.mbti` rendered
   # twice must not move. Only a hand-edited file, or one older than the source,
