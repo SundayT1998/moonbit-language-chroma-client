@@ -58,19 +58,20 @@ if has_step check; then
 fi
 
 if has_step info; then
-  # Run it twice and compare the two runs, not the run against the worktree.
+  # Run `moon info` twice and compare the two runs, not the run against the
+  # worktree.
   #
-  # `moon info` is not the judge here. The builtin integer type has two
-  # spellings — `Int` and `Int32` — and which one a `.mbti` gets depends on the
-  # toolchain that rendered it (0.1.20261012 says `Int`, 0.1.20261016 says
-  # `Int32`), both for the same type. A contributor's editor, the CNB image and
-  # the GitHub runner each pin a different release, so comparing the committed
-  # files against whichever one runs here only ever blames the runner.
+  # `moon info` is not the judge here for one specific reason: the builtin
+  # integer type has two spellings, and which one a `.mbti` gets depends on the
+  # compiler that rendered it (0.1.20261012 says `Int`, 0.1.20261016 says
+  # `Int32`) — the same type either way. The toolchain is pinned in
+  # `.cnb/Dockerfile` and `.github/workflows/ci.yml`, but a `.mbti` committed
+  # from a release that spells it differently is not wrong, and rewriting it on
+  # every toolchain bump is churn that hides real interface changes.
   #
-  # What is checked instead: the committed `.mbti` must be what its own
-  # toolchain renders — `moon info` is idempotent, so a file rendered twice
-  # must not move. A hand-edited or stale file does move, and that is the
-  # failure worth reporting.
+  # What is checked instead: `moon info` is idempotent, so a `.mbti` rendered
+  # twice must not move. Only a hand-edited file, or one older than the source,
+  # moves — and that is the failure worth reporting.
   log "moon info (idempotence)"
   cp pkg.generated.mbti .mbti-before.txt
   moon info

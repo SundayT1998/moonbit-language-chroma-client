@@ -386,8 +386,6 @@ pub fn[T : Transport] TimeoutTransport::send(Self[T], Request) -> Response raise
 pub impl[T : Transport] Transport for TimeoutTransport[T]
 
 // Type aliases
-pub type ClientInt = Int32
-
 pub type Embedding = Array[Double]
 
 pub type Metadata = Array[(String, MetadataValue)]

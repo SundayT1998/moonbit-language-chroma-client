@@ -14,7 +14,7 @@
 /// ```
 pub(all) struct TimeoutTransport[T] {
   inner : T
-  timeout_ms : ClientInt
+  timeout_ms : Int32
 }
 
 ///|
@@ -24,7 +24,7 @@ pub(all) struct TimeoutTransport[T] {
 /// stamping is skipped and requests pass through untouched.
 pub fn[T] TimeoutTransport::new(
   inner : T,
-  timeout_ms : ClientInt,
+  timeout_ms : Int32,
 ) -> TimeoutTransport[T] {
   { inner, timeout_ms, }
 }
@@ -67,7 +67,7 @@ pub extend TimeoutTransport with Transport::{send}
 /// transport. A malformed value is treated as "no deadline": the header is an
 /// internal contract, and a garbage one means the wrapper was misused rather
 /// than that the caller wants a zero deadline.
-pub fn request_timeout_ms(request : Request) -> ClientInt? {
+pub fn request_timeout_ms(request : Request) -> Int32? {
   match request.headers.get(TIMEOUT_HEADER) {
     Some(value) => parse_delay_ms(value)
     None => None
@@ -77,7 +77,7 @@ pub fn request_timeout_ms(request : Request) -> ClientInt? {
 ///|
 /// The wait a `RetryTransport` asks for before a re-send, if any. Same rules
 /// as `request_timeout_ms`.
-pub fn request_retry_delay_ms(request : Request) -> ClientInt? {
+pub fn request_retry_delay_ms(request : Request) -> Int32? {
   match request.headers.get(RETRY_DELAY_HEADER) {
     Some(value) => parse_delay_ms(value)
     None => None
@@ -86,7 +86,7 @@ pub fn request_retry_delay_ms(request : Request) -> ClientInt? {
 
 ///|
 /// Reads a non-negative millisecond count; `None` when the value is not one.
-fn parse_delay_ms(value : String) -> ClientInt? {
+fn parse_delay_ms(value : String) -> Int32? {
   let ms = @string.parse_int(value) catch { _ => return None }
   if ms > 0 {
     Some(ms)

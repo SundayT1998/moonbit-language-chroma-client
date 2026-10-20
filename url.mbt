@@ -88,7 +88,7 @@ fn write_percent_encoded(out : StringBuilder, c : Char) -> Unit {
 
 ///|
 /// Writes one byte as `%XX`.
-fn write_hex_byte(out : StringBuilder, value : ClientInt) -> Unit {
+fn write_hex_byte(out : StringBuilder, value : Int32) -> Unit {
   let digits : Array[String] = [
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F",
   ]

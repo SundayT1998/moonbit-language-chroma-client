@@ -186,25 +186,22 @@ second table.
   and review the `.mbti` diff. If the diff is empty, the change was not visible
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
-- **Counts and flags are `ClientInt`.** Signatures spell the integer type
-  through the alias in `error.mbt` rather than the builtin directly. The alias is
-  transparent, so nothing about the type changes.
-- **Mind the `ClientInt` alias itself.** Two toolchain steps disagree about its
-  right-hand side: `moon fmt` from `0.1.20261016` (and later) rewrites a bare
-  `Int` after `=` into `Int32`, while the `.mbti` renderer may still print the
-  builtin as `Int`. Spelling the alias as `Int32` — the form `moon fmt` produces
-  and leaves alone — is therefore the only one that keeps `moon fmt --check`
-  quiet; the generated `.mbti` keeps whatever the renderer emits, and that is
-  the committed copy. Do not hand-edit a `.mbti` to match a local toolchain: run
-  `moon info` and commit the result.
-- **A `.mbti` diff across toolchain versions is not a failure.** Which spelling
-  the renderer picks for the builtin integer (`Int` or `Int32`) depends on the
-  compiler that wrote the file, so two releases disagree on a file that is
-  equally correct in both. CI does not compare the committed file against the
-  runner's renderer for that reason; it runs `moon info` twice and fails only if
-  the second run moves the file (hand-edited, or older than the source), which
-  is a real problem. Do not "fix" a red run by rewriting every `Int32` in a
-  `.mbti` — that just moves the red to the next runner.
+- **The toolchain version is pinned in `.cnb/Dockerfile`.** `moon info` renders
+  the same builtin integer type as `Int` on `0.1.20261012` and as `Int32` on
+  `0.1.20261016`, so a checked-in `.mbti` can only agree with one of them. The
+  image installs `MOONBIT_VERSION`, not `latest`, and the committed `.mbti` is
+  what that version writes. Keep your local toolchain on the same version, so
+  `moon info` on your machine and in CI tell you the same thing.
+- **Never hand-edit a `.mbti` to silence a diff.** Either the source really
+  changed — run `moon info` and commit the result — or the versions differ;
+  then align the version. CI does not compare the committed file against the
+  runner's renderer for the `Int`/`Int32` reason above: it runs `moon info`
+  twice and fails only when the second run moves the file, which means the file
+  was edited by hand or predates the source.
+- **Do not hide the builtin integer type behind a type alias.** `moon info`
+  inlines aliases, so a `.mbti` generated from a signature spelled with one
+  still names the builtin — the alias buys nothing for the diff above, and it
+  adds a name that means nothing outside this module. Spell it out.
 
 ## Commits and PRs
 

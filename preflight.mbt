@@ -7,7 +7,7 @@
 pub(all) struct PreflightChecks {
   /// The largest batch the server accepts on a write endpoint, when it
   /// advertises one.
-  max_batch_size : ClientInt?
+  max_batch_size : Int32?
   /// The raw response, so a caller can read a field this client does not
   /// model yet.
   raw : Json

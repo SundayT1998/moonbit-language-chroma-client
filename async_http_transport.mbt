@@ -164,7 +164,7 @@ pub fn AsyncHttpTransport::from_config(
 /// that ignores the header is harmless.
 pub(all) struct TimeoutAsyncTransport[T] {
   inner : T
-  timeout_ms : ClientInt
+  timeout_ms : Int32
 }
 
 ///|
@@ -173,7 +173,7 @@ pub(all) struct TimeoutAsyncTransport[T] {
 /// driven straight from `Config::timeout_ms`.
 pub fn[T] TimeoutAsyncTransport::new(
   inner : T,
-  timeout_ms : ClientInt,
+  timeout_ms : Int32,
 ) -> TimeoutAsyncTransport[T] {
   { inner, timeout_ms, }
 }
@@ -191,7 +191,7 @@ pub fn[T] TimeoutAsyncTransport::from_config(
 /// Returns the deadline this transport asks for.
 pub fn[T] TimeoutAsyncTransport::timeout_ms(
   self : TimeoutAsyncTransport[T],
-) -> ClientInt {
+) -> Int32 {
   self.timeout_ms
 }
 
@@ -217,7 +217,7 @@ pub extend TimeoutAsyncTransport with AsyncTransport::{send_async}
 /// `RetryTransport` deliberately never sleeps; this is the other half of that
 /// contract, in the only place a real runtime exists. A non-positive delay is
 /// a no-op, which is what "no backoff configured" means.
-async fn sleep_async(delay_ms : ClientInt) -> Unit {
+async fn sleep_async(delay_ms : Int32) -> Unit {
   if delay_ms > 0 {
     @async.sleep(delay_ms)
   }

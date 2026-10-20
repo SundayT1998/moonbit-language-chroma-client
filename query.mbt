@@ -195,7 +195,7 @@ pub fn[T : Transport] ChromaClient::query_embeddings(
   self : ChromaClient[T],
   collection_id : String,
   embeddings : Array[Embedding],
-  n_results~ : ClientInt = 10,
+  n_results~ : Int32 = 10,
   include_fields~ : Include = Include::default(),
   filter~ : Filter = Filter::new(),
 ) -> QueryResult raise ChromaError {
@@ -214,11 +214,11 @@ pub fn[T : Transport] ChromaClient::query_embeddings(
 /// Builds a query body shared by the sync and async entry points.
 fn query_body(
   embeddings : Array[Embedding],
-  n_results : ClientInt,
+  n_results : Int32,
   include_fields : Include,
   filter : Filter,
-  limit : ClientInt?,
-  offset : ClientInt?,
+  limit : Int32?,
+  offset : Int32?,
 ) -> Json raise ChromaError {
   validate_n_results(n_results)
   validate_limit_offset(limit, offset)
@@ -257,7 +257,7 @@ pub extend Include with @debug.Debug::{to_repr}
 
 ///|
 /// Rejects an `n_results` that Chroma cannot answer.
-pub fn validate_n_results(n_results : ClientInt) -> Unit raise ChromaError {
+pub fn validate_n_results(n_results : Int32) -> Unit raise ChromaError {
   if n_results <= 0 {
     raise ChromaError::InvalidArgument(
       "n_results must be greater than zero, got " + n_results.to_string(),
