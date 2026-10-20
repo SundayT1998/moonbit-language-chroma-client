@@ -60,21 +60,22 @@ fi
 if has_step info; then
   log "moon info"
   moon info
-  # `moon info` regenerates the .mbti interfaces; a non-empty diff means the
-  # committed ones are stale. Only tracked files are compared, so build output
-  # (e.g. cobertura.xml) or a local _build/ never fails the run.
+  # Never compare the whole worktree: what is checked is the interfaces, and a
+  # bare `git status` also reports whatever else the runner happens to have
+  # touched. --untracked-files=no keeps build output (cobertura.xml, _build/)
+  # out of it, and the path list keeps it to the files `moon info` owns.
   log "git status --porcelain"
-  # Written to a file rather than captured in a shell variable: a dirty
-  # worktree has to reach the explicit check below, and keeping the
-  # inspection and the verdict apart makes the failure message readable.
-  git status --porcelain --untracked-files=no > .mbti-drift.txt
+  git status --porcelain --untracked-files=no -- '*.mbti' > .mbti-drift.txt
   if [ -s .mbti-drift.txt ]; then
     echo "the generated .mbti files are stale; run \`moon info\` and commit them:"
     cat .mbti-drift.txt
-    # The bare file list does not say *what* drifted, and the usual cause is a
-    # toolchain that prints a type name differently rather than a forgotten
-    # `moon info`; print the diff so the next person does not have to guess.
-    git --no-pager diff -- '*.mbti' | head -60
+    echo "--- what this toolchain wrote ---"
+    # Which lines differ, not just that they do. The two toolchains seen here
+    # (0.1.20261012 and 0.1.20261016) print the same builtin integer type under
+    # different names, so the diff says whether the source moved or only the
+    # renderer did. It is informational: the check above is the verdict, and a
+    # `.mbti` written by the other renderer still fails it.
+    git --no-pager diff -- '*.mbti'
     rm -f .mbti-drift.txt
     exit 1
   fi

@@ -186,17 +186,20 @@ second table.
   and review the `.mbti` diff. If the diff is empty, the change was not visible
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
-- **`moon info` output depends on the compiler version.** The builtin integer
-  type is rendered as `Int32` by moonc 0.10.16 and as `Int` by 0.10.15, for the
-  same type — core's `Int32::Int` is `%identity`. A `.mbti` committed under one
-  version therefore looks stale under the other, and the `info` step in
-  `scripts/ci.sh` fails on a diff nobody wrote. Two consequences:
-  - spell the builtin integer type as `Int32` in source, and do not wrap it in
-    a type alias hoping to hide it: `moon info` inlines aliases, so the
-    generated file names the builtin type either way;
-  - when that step goes red after a toolchain update, the fix is to regenerate
-    the `.mbti` with the version CI uses, not to hand-edit it. The failing log
-    prints the diff so the two versions' renderings are visible side by side.
+- **The toolchain version is pinned in `.cnb/Dockerfile`.** `moon info` renders
+  the same builtin integer type as `Int` on `0.1.20261012` and as `Int32` on
+  `0.1.20261016`, so a checked-in `.mbti` can only agree with one of them. The
+  image installs `MOONBIT_VERSION`, not `latest`, and the committed `.mbti` is
+  what that version writes. Two rules follow: keep your local toolchain on the
+  same version (otherwise `moon info` disagrees with CI), and never hand-edit a
+  `.mbti` to silence a diff — either the source really changed (`moon info`,
+  commit it) or the versions differ (align the version, or bump it in both
+  places at once and regenerate). When the `info` step does go red, the log
+  prints the diff, so the two renderings are visible side by side.
+- **Do not hide the builtin integer type behind a type alias.** `moon info`
+  inlines aliases, so a `.mbti` generated from a signature spelled with one
+  still names the builtin — the alias buys nothing for the diff above, and it
+  adds a name that means nothing outside this module. Spell it out.
 
 ## Commits and PRs
 
