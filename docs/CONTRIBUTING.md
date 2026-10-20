@@ -189,14 +189,19 @@ second table.
 - **Counts and flags are `ClientInt`.** Signatures spell the integer type
   through the alias in `error.mbt` rather than the builtin directly. The alias is
   transparent, so nothing about the type changes.
-- **Mind the `ClientInt` alias itself.** Two toolchain steps disagree about its
-  right-hand side: `moon fmt` from `0.1.20261016` (and later) rewrites a bare
-  `Int` after `=` into `Int32`, while the `.mbti` renderer may still print the
-  builtin as `Int`. Spelling the alias as `Int32` — the form `moon fmt` produces
-  and leaves alone — is therefore the only one that keeps `moon fmt --check`
-  quiet; the generated `.mbti` keeps whatever the renderer emits, and that is
-  the committed copy. Do not hand-edit a `.mbti` to match a local toolchain: run
-  `moon info` and commit the result.
+- **The toolchain version is pinned in `.cnb/Dockerfile`.** `moon info` renders
+  the same builtin integer type as `Int` on `0.1.20261012` and as `Int32` on
+  `0.1.20261016`, so a checked-in `.mbti` can only agree with one of them. The
+  image installs `MOONBIT_VERSION`, not `latest`, and the committed `.mbti` is
+  what that version writes. Two rules follow: keep your local toolchain on the
+  same version (otherwise `moon info` disagrees with CI), and never hand-edit a
+  `.mbti` to silence a diff — either the source really changed (`moon info`,
+  commit it) or the versions differ (align the version, or bump it in both
+  places at once and regenerate).
+- **The `ClientInt` right-hand side stays `Int32`.** `moon fmt` on
+  `0.1.20261016` rewrites a bare `Int` after `=` into `Int32`, so writing
+  `Int32` is what keeps `moon fmt --check` quiet. Both spellings are the same
+  type; the alias stays transparent.
 
 ## Commits and PRs
 
