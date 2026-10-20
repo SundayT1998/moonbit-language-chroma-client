@@ -1,9 +1,16 @@
 # CNB pipelines: cloud-native development and CI share one image
 # (.cnb/Dockerfile) and one set of checks (scripts/ci.sh), so both platforms
 # run the same definition as GitHub Actions.
+# `by` is not optional here: CNB copies only the Dockerfile and the files named
+# in `by` into the build context, so `COPY scripts/...` fails with "not found"
+# in the image build unless they are listed.
 .pipeline: &pipeline
   docker:
-    build: .cnb/Dockerfile
+    build:
+      dockerfile: .cnb/Dockerfile
+      by:
+        - scripts/install-moonbit.sh
+        - scripts/moon-version.sh
   runner:
     tags: cnb:arch:amd64
   stages:
