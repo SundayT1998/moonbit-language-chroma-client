@@ -15,19 +15,33 @@
 # Usage: sh scripts/install-moonbit.sh
 set -eu
 
-# The script is copied to /opt during the CNB image build, so the pinned build
-# cannot be found relative to this file: look for `moon-version.sh` next to it
-# first, then in the source tree (this is how a developer runs it).
+# The CNB image build copies this script and `moon-version.sh` into `/opt` (the
+# `by` lists in `.cnb.yml`), and a local run starts from `scripts/` — so the
+# pinned build is always the file *next to* this one. A missing file means a
+# broken checkout, not a path to guess.
 HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-if [ -f "${HERE}/moon-version.sh" ]; then
-  PINNED="$(sh "${HERE}/moon-version.sh")"
-else
-  PINNED="$(sh "${HERE}/../scripts/moon-version.sh")"
+if [ ! -f "${HERE}/moon-version.sh" ]; then
+  echo "error: ${HERE}/moon-version.sh is missing" >&2
+  exit 1
 fi
+PINNED="$(sh "${HERE}/moon-version.sh")"
 CLI="${MOONBIT_CLI:-https://cli.moonbitlang.cn}"
 
 echo "installing MoonBit from ${CLI} (expected build: ${PINNED})"
 curl -fsSL "${CLI}/install/unix.sh" | bash
+
+# The installer only appends `~/.moon/bin` to the login shells' rc files, and
+# each Dockerfile `RUN` is a fresh shell, so `moon` has to be reached by path
+# here. (The image's `ENV PATH` is set after this script runs.)
+MOON_BIN="${MOON_HOME:-$HOME/.moon}/bin"
+if ! command -v moon >/dev/null 2>&1; then
+  if [ ! -x "${MOON_BIN}/moon" ]; then
+    echo "error: the installer did not put moon in ${MOON_BIN}" >&2
+    exit 1
+  fi
+  PATH="${MOON_BIN}:${PATH}"
+  export PATH
+fi
 
 # `moon version --all` prints the release, the moonc build and the runtimes,
 # e.g. `moon 0.1.20261016 (1af328f 2026-10-16) ~/.moon/bin/moon`. The release

@@ -24,8 +24,12 @@ RUN apt-get update \
         protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 
-COPY scripts/moon-version.sh scripts/install-moonbit.sh /opt/
-RUN MOONBIT_CLI="${MOONBIT_CLI}" sh /opt/install-moonbit.sh
+# 落到 /opt/scripts/ 而不是 /opt/。install-moonbit.sh 读的是自己旁边的
+# moon-version.sh，平铺到 /opt 也能找到；保留 scripts/ 是为了让镜像里的路径
+# 与仓库一致，`.cnb.yml` 的 `by`、本机 `sh scripts/install-moonbit.sh` 说的是
+# 同一件事，翻日志时不用换算落脚点。
+COPY scripts/moon-version.sh scripts/install-moonbit.sh /opt/scripts/
+RUN MOONBIT_CLI="${MOONBIT_CLI}" sh /opt/scripts/install-moonbit.sh
 
 ENV PATH="/root/.moon/bin:${PATH}"
 
