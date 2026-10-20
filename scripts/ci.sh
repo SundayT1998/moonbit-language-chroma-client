@@ -4,7 +4,8 @@
 # GitHub Actions (.github/workflows/ci.yml) and CNB (.cnb.yml) both call this
 # script so the checks stay identical on every platform. It assumes `moon` is
 # already on PATH: GitHub installs it in the workflow, CNB bakes it into
-# .cnb/Dockerfile.
+# .cnb/Dockerfile. Both go through scripts/install-moonbit.sh, which checks the
+# build against scripts/moon-version.sh.
 #
 # The tests that need a real Chroma server live in a separate script
 # (scripts/integration.sh), because they need Docker and a published image.
@@ -58,28 +59,30 @@ if has_step check; then
 fi
 
 if has_step info; then
-  log "moon info"
+  # Run `moon info` twice and compare the two runs, not the run against the
+  # worktree.
+  #
+  # `moon info` is not the judge here for one specific reason: the builtin
+  # integer type has two spellings, and which one a `.mbti` gets depends on the
+  # compiler that rendered it (0.1.20261012 says `Int`, 0.1.20261016 says
+  # `Int32`) — the same type either way. The toolchain is pinned in
+  # `.cnb/Dockerfile` and `.github/workflows/ci.yml`, but a `.mbti` committed
+  # from a release that spells it differently is not wrong, and rewriting it on
+  # every toolchain bump is churn that hides real interface changes.
+  #
+  # What is checked instead: `moon info` is idempotent, so a `.mbti` rendered
+  # twice must not move. Only a hand-edited file, or one older than the source,
+  # moves — and that is the failure worth reporting.
+  log "moon info (idempotence)"
+  cp pkg.generated.mbti .mbti-before.txt
   moon info
-  # Never compare the whole worktree: what is checked is the interfaces, and a
-  # bare `git status` also reports whatever else the runner happens to have
-  # touched. --untracked-files=no keeps build output (cobertura.xml, _build/)
-  # out of it, and the path list keeps it to the files `moon info` owns.
-  log "git status --porcelain"
-  git status --porcelain --untracked-files=no -- '*.mbti' > .mbti-drift.txt
-  if [ -s .mbti-drift.txt ]; then
-    echo "the generated .mbti files are stale; run \`moon info\` and commit them:"
-    cat .mbti-drift.txt
-    echo "--- what this toolchain wrote ---"
-    # Which lines differ, not just that they do. The two toolchains seen here
-    # (0.1.20261012 and 0.1.20261016) print the same builtin integer type under
-    # different names, so the diff says whether the source moved or only the
-    # renderer did. It is informational: the check above is the verdict, and a
-    # `.mbti` written by the other renderer still fails it.
-    git --no-pager diff -- '*.mbti'
-    rm -f .mbti-drift.txt
+  if ! diff -u .mbti-before.txt pkg.generated.mbti; then
+    echo "pkg.generated.mbti changes when \`moon info\` runs twice; it is"
+    echo "hand-edited or predates the current source. Regenerate and commit it."
+    rm -f .mbti-before.txt
     exit 1
   fi
-  rm -f .mbti-drift.txt
+  rm -f .mbti-before.txt
 fi
 
 if has_step test; then

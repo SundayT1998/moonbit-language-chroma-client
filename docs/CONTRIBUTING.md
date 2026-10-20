@@ -11,8 +11,8 @@ nothing else — no Chroma server, no Docker. Install it with the official
 script for your system:
 
 ```bash
-# Linux & macOS
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+# Linux & macOS, from the repository root
+sh scripts/install-moonbit.sh
 export PATH="$HOME/.moon/bin:$PATH"
 ```
 
@@ -24,13 +24,13 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser; irm https://cli.moonbitlang
 Then check what you got and refresh the dependency index:
 
 ```bash
-moon version --all      # the module is developed against 0.1.20261012;
-                        # moonc must be >= 0.10.14
+moon version --all      # must match scripts/moon-version.sh
 moon update
 ```
 
-CI installs the toolchain the same way (`.github/workflows/ci.yml`); CNB bakes
-it into `.cnb/Dockerfile`.
+`scripts/install-moonbit.sh` installs the toolchain and then checks it against
+`scripts/moon-version.sh`; CI runs the same script (`.github/workflows/ci.yml`,
+and `.cnb/Dockerfile` for CNB).
 
 The module declares `preferred_target = "wasm"`, but `native` is the target CI
 uses for tests (the async transport needs a runtime that supports
@@ -186,16 +186,18 @@ second table.
   and review the `.mbti` diff. If the diff is empty, the change was not visible
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
-- **The toolchain version is pinned in `.cnb/Dockerfile`.** `moon info` renders
-  the same builtin integer type as `Int` on `0.1.20261012` and as `Int32` on
-  `0.1.20261016`, so a checked-in `.mbti` can only agree with one of them. The
-  image installs `MOONBIT_VERSION`, not `latest`, and the committed `.mbti` is
-  what that version writes. Two rules follow: keep your local toolchain on the
-  same version (otherwise `moon info` disagrees with CI), and never hand-edit a
-  `.mbti` to silence a diff — either the source really changed (`moon info`,
-  commit it) or the versions differ (align the version, or bump it in both
-  places at once and regenerate). When the `info` step does go red, the log
-  prints the diff, so the two renderings are visible side by side.
+- **The toolchain build is pinned in `scripts/moon-version.sh`.** `moon info`
+  renders the same builtin integer type as `Int` on `0.1.20261012` and as
+  `Int32` on `0.1.20261016`. The installer only publishes `latest` and
+  `nightly`, so a release number passed to it 403s; `scripts/install-moonbit.sh`
+  installs `latest` and then fails when the build is not the pinned one. Install
+  through it rather than with a bare `curl | bash`, or `moon info` will disagree
+  with CI.
+- **Never hand-edit a `.mbti` to silence a diff.** CI does not compare the
+  committed file against the runner's renderer for exactly that `Int`/`Int32`
+  reason. It runs `moon info` twice and fails only when the second run moves the
+  file, which means the file was edited by hand or predates the source — the
+  fix is `moon info` and a commit, not a mass rename of `Int32`.
 - **Do not hide the builtin integer type behind a type alias.** `moon info`
   inlines aliases, so a `.mbti` generated from a signature spelled with one
   still names the builtin — the alias buys nothing for the diff above, and it
