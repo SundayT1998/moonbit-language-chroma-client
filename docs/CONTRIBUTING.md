@@ -186,14 +186,17 @@ second table.
   and review the `.mbti` diff. If the diff is empty, the change was not visible
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
-- **Counts and flags are `ClientInt`.** Signatures spell the integer type
-  through the alias in `error.mbt` rather than writing `Int32` at the call site.
-  The alias is transparent, so nothing about the type changes; what changes is
-  that the name `moon info` prints for it stays in one place. It was rendered
-  as `Int` until the 2026-10-12 toolchain and as `Int32` after, and a `.mbti`
-  written by one version made the `info` step fail on the other (see
-  `scripts/ci.sh`). Do not spell the builtin type in source outside that one
-  declaration.
+- **`moon info` output depends on the compiler version.** The builtin integer
+  type is rendered as `Int32` by moonc 0.10.16 and as `Int` by 0.10.15, for the
+  same type — core's `Int32::Int` is `%identity`. A `.mbti` committed under one
+  version therefore looks stale under the other, and the `info` step in
+  `scripts/ci.sh` fails on a diff nobody wrote. Two consequences:
+  - spell the builtin integer type as `Int32` in source, and do not wrap it in
+    a type alias hoping to hide it: `moon info` inlines aliases, so the
+    generated file names the builtin type either way;
+  - when that step goes red after a toolchain update, the fix is to regenerate
+    the `.mbti` with the version CI uses, not to hand-edit it. The failing log
+    prints the diff so the two versions' renderings are visible side by side.
 
 ## Commits and PRs
 
