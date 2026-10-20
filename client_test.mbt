@@ -402,14 +402,19 @@ impl Transport for FailingTransport with fn send(self, _) {
 /// `result_error_return` under `moon check --deny-warn` (see `scripts/ci.sh`).
 /// Annotating the return type at the call site is what narrows the catch-all
 /// arm below, so the `catch` does not quietly swallow unrelated failures.
+///
+/// The `try Ok(...) catch { e => Err(e) }` form is what keeps the function
+/// itself non-failable. Writing the same thing as `-> ChromaError raise` is
+/// rejected on two counts: the declared error type is never raised (`[0024]`
+/// `unused_error_type` under `--deny-warn`) and every caller would have to
+/// handle an error that cannot happen.
 fn try_catch(
   f : () -> Unit raise @chroma-client.ChromaError,
 ) -> @chroma-client.ChromaError {
-  try {
-    f()
-    raise @chroma-client.ChromaError::Decode("the call was expected to fail")
-  } catch {
-    error => error
+  let result = Ok(f()) catch { error => Err(error) }
+  match result {
+    Ok(_) => @chroma-client.ChromaError::Decode("the call was expected to fail")
+    Err(error) => error
   }
 }
 

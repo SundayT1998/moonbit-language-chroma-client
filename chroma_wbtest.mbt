@@ -513,11 +513,10 @@ async test "an error status carries the server's message" {
 /// Annotating the return type at the call site is what narrows the catch-all
 /// arm below, so the `catch` does not quietly swallow unrelated failures.
 async fn try_async(f : async () -> Unit raise ChromaError) -> ChromaError {
-  try {
-    f()
-    raise ChromaError::Decode("the call was expected to fail")
-  } catch {
-    error => error
+  let result = Ok(f()) catch { error => Err(error) }
+  match result {
+    Ok(_) => ChromaError::Decode("the call was expected to fail")
+    Err(error) => error
   }
 }
 
