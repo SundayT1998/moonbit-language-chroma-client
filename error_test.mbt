@@ -1,5 +1,5 @@
 ///|
-test "api error splits the chroma error envelope" {
+test "ApiError::from_json splits the chroma error envelope" {
   let error = @chroma-client.ApiError::from_json(
     400, "{\"error\":\"BadRequest\",\"message\":\"Expected ids to be unique\"}",
   )
@@ -9,7 +9,7 @@ test "api error splits the chroma error envelope" {
 }
 
 ///|
-test "api error falls back to error when message is missing" {
+test "ApiError::from_json falls back to error when message is missing" {
   let error = @chroma-client.ApiError::from_json(
     404, "{\"error\":\"NotFound\"}",
   )
@@ -19,7 +19,7 @@ test "api error falls back to error when message is missing" {
 }
 
 ///|
-test "api error keeps the raw body and details" {
+test "ApiError::from_json keeps the raw body and details" {
   let raw = "{\"error\":\"UnprocessableEntity\",\"message\":\"bad record\",\"details\":{\"index\":3}}"
   let error = @chroma-client.ApiError::from_json(422, raw)
   assert_eq(error.body, raw)
@@ -27,7 +27,7 @@ test "api error keeps the raw body and details" {
 }
 
 ///|
-test "api error tolerates a body without the envelope" {
+test "ApiError::from_json tolerates a body without the envelope" {
   let error = @chroma-client.ApiError::from_json(502, "upstream boom")
   assert_eq(error.error_code, "")
   assert_eq(error.message, "")
@@ -64,7 +64,36 @@ test "status_code and is_retryable classify server responses" {
 }
 
 ///|
-test "message returns the sentence a caller would show a user" {
+test "is_retryable keeps its verdict on a body that is not an envelope" {
+  // Both variants answer from the same status, so an unparsed body (a proxy
+  // page, an HTML 502) cannot silently drop out of the retryable set.
+  assert_true(@chroma-client.ChromaError::Status(503, "<html>").is_retryable())
+  assert_true(@chroma-client.api_error(503, "<html>").is_retryable())
+  assert_true(!@chroma-client.ChromaError::Status(404, "").is_retryable())
+  assert_eq(
+    @chroma-client.ChromaError::Status(429, "").status_code(),
+    Some(429),
+  )
+}
+
+///|
+test "is_retryable_status is the one spelling of the rule" {
+  // Every status the client can receive, so the boundary is pinned: 429 and
+  // 500..599 retry, everything else (including 600+) does not.
+  let retryable : Array[Int32] = [429, 500, 502, 503, 599]
+  for code in retryable {
+    assert_true(@chroma-client.is_retryable_status(code))
+  }
+  let fatal : Array[Int32] = [
+    200, 201, 204, 301, 400, 401, 404, 422, 428, 499, 600,
+  ]
+  for code in fatal {
+    assert_true(!@chroma-client.is_retryable_status(code))
+  }
+}
+
+///|
+test "ChromaError::message returns the sentence a caller would show a user" {
   assert_eq(
     @chroma-client.api_error(
       400, "{\"error\":\"BadRequest\",\"message\":\"duplicate ids\"}",
@@ -86,7 +115,7 @@ test "Show renders the parsed error without the raw body wrapper" {
 }
 
 ///|
-test "get_collection still reports non-404 failures" {
+test "get_collection reports a non-404 failure instead of swallowing it" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
   ])

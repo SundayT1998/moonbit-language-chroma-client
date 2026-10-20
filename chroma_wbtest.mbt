@@ -269,7 +269,7 @@ async test "modify_collection renames and replaces metadata" {
 }
 
 ///|
-async test "peek returns at most the limit it was given" {
+async test "peek returns at most the limit it is given" {
   guard chroma_endpoint() is Some(_) else { return }
   with_collection("peek", (client, collection) => {
     client.add_async(collection.id, [

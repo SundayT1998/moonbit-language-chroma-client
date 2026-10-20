@@ -136,7 +136,7 @@ test "get_collection percent-encodes the name" {
 }
 
 ///|
-test "non-2xx responses surface as a status error" {
+test "a non-2xx response surfaces as an Api error" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(500, "{\"error\":\"boom\"}"),
   ])

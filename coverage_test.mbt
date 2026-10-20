@@ -109,7 +109,7 @@ test "heartbeat tolerates a renamed envelope and a bare number" {
 }
 
 ///|
-test "hearbeate tolerates a bare number" {
+test "heartbeat tolerates a bare number" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "77"),
   ])
@@ -480,7 +480,7 @@ test "an error body without a message falls back to the code and the body" {
 }
 
 ///|
-test "retry policy clamps a negative delay ceiling" {
+test "RetryPolicy::new clamps a negative delay ceiling" {
   let policy = @chroma-client.RetryPolicy::new(max_delay_ms=-1)
   assert_eq(policy.max_delay_ms, 0)
   let transport = @chroma-client.RetryTransport::new(

@@ -78,9 +78,10 @@ implementation. The doubles are private to the package (whitebox), so they do
 not widen the public API — use them for anything that has to exercise the
 request the `_async` methods build.
 
-**Live tests** are `chroma_wbtest.mbt`. They run against a real Chroma server
-and skip entirely when `CHROMA_ENDPOINT` is unset — that is why `scripts/ci.sh`
-works with no Docker. To run them:
+**Live tests** are `chroma_wbtest.mbt` (whitebox: they share the root package
+with the client, so they drive its real `AsyncHttpTransport`). They run
+against a real Chroma server and skip entirely when `CHROMA_ENDPOINT` is
+unset — that is why `scripts/ci.sh` works with no Docker. To run them:
 
 ```bash
 sh scripts/integration.sh      # starts chromadb/chroma, runs, tears down
@@ -98,6 +99,11 @@ itself: the reshape of the record body to Chroma's columnar format, the bare
 integer the count endpoints return, and the `new_metadata` field on
 `modify_collection` were all found by a live server, not by the unit suite.
 If your change touches the wire format, add or adjust a live test.
+
+Test names are sentences, not paths: a `*_test.mbt` name starts with the method
+it covers (`peek posts a bounded limit ...`), and a `*_wbtest.mbt` name says
+what the wire sees or what the live server answered (`peek returns at most the
+limit it was given`). The double's name never appears in the test name.
 
 The API shape follows chroma-go's `pkg/api/v2`; when adding a method, mirror
 the Go name and options so a reader can map one to the other, and update the

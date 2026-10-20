@@ -12,7 +12,7 @@
 /// when `CHROMA_ENDPOINT` is set; these tests are what runs everywhere else.
 
 ///|
-async test "create_database_async posts {name} to the tenant's databases" {
+async test "create_database_async posts the name to the tenant's databases" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{}"),
   ])
@@ -55,7 +55,7 @@ async test "heartbeat_async reads the nanosecond envelope" {
 }
 
 ///|
-async test "version_async reads the version string and tolerates a non-string" {
+async test "version_async reads the version string and tolerates a non-string body" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "\"1.0.0\""),
     Response::json(200, "{\"version\": \"1.0.0\"}"),
@@ -283,7 +283,7 @@ async test "query_embeddings_async sends vectors and validates inputs" {
 }
 
 ///|
-async test "peek_async clamps the limit and posts to get" {
+async test "peek_async posts the same clamped limit peek posts" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{\"ids\":[\"a\"]}"),
     Response::json(200, "{\"ids\":[]}"),
@@ -353,7 +353,7 @@ async test "modify_collection_async uses an id as-is without a lookup" {
 }
 
 ///|
-async test "an async transport's parsed error is not flattened" {
+async test "heartbeat_async re-raises a parsed server error instead of flattening it" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(503, "{\"error\":\"Unavailable\"}"),
   ])
@@ -386,7 +386,7 @@ async test "async headers reach every request" {
 }
 
 ///|
-async test "an async transport failure becomes a Transport error" {
+async test "heartbeat_async turns a transport failure into a Transport error" {
   let transport = FailingAsyncTransport::new(
     error=ChromaError::Transport("connection refused"),
   )
@@ -399,7 +399,7 @@ async test "an async transport failure becomes a Transport error" {
 }
 
 ///|
-async test "an inner transport's classified error is re-raised unchanged" {
+async test "heartbeat_async re-raises the inner transport error unchanged" {
   // The client's contract is that a `Status`/`Api`/`Decode` error an inner
   // transport produced keeps its shape, so a caller still sees the status.
   let transport = FailingAsyncTransport::new(
@@ -457,7 +457,7 @@ async test "delete_async refuses a filter with nothing to match on" {
 }
 
 ///|
-async test "a scripted response queue that runs dry answers an empty object" {
+async test "ScriptedAsyncTransport answers an empty object when the queue runs dry" {
   // A test that asserts on the request a client built still needs a response
   // for the call to return; an empty object is the neutral value.
   let transport = ScriptedAsyncTransport::new()
@@ -468,7 +468,7 @@ async test "a scripted response queue that runs dry answers an empty object" {
 }
 
 ///|
-async test "an async error an inner transport decoded is re-raised" {
+async test "heartbeat_async re-raises an error the inner transport decoded" {
   let transport = FailingAsyncTransport::new(
     error=ChromaError::Decode("bad shape"),
   )
@@ -478,7 +478,7 @@ async test "an async error an inner transport decoded is re-raised" {
 }
 
 ///|
-async test "every classified error survives the async pass-through" {
+async test "heartbeat_async re-raises every ChromaError variant unchanged" {
   // Each variant an inner transport can raise is re-raised unchanged; only an
   // error the client does not know becomes `Transport`. A flattened `Api`
   // would cost the caller the status code and the parsed message.
@@ -631,7 +631,7 @@ async test "create_database_async and create_database build the same request" {
 }
 
 ///|
-async test "an error the client does not know becomes a Transport error" {
+async test "heartbeat_async turns an unknown error into a Transport error" {
   // A transport can raise anything; the declared error type is `ChromaError`,
   // so the catch-all arm has to wrap it rather than let it escape.
   let client = ChromaClient::new(ForeignErrorAsyncTransport::new())
