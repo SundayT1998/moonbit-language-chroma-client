@@ -30,9 +30,11 @@ CLI="${MOONBIT_CLI:-https://cli.moonbitlang.cn}"
 echo "installing MoonBit from ${CLI} (expected build: ${PINNED})"
 curl -fsSL "${CLI}/install/unix.sh" | bash
 
-# The installer only appends `~/.moon/bin` to the login shells' rc files, and
-# each Dockerfile `RUN` is a fresh shell, so `moon` has to be reached by path
-# here. (The image's `ENV PATH` is set after this script runs.)
+# The installer only appends `~/.moon/bin` to the login shells' rc files, not
+# to the running process. The CNB image sets `ENV PATH` before calling this
+# script, and a developer already has `moon` on PATH; this fallback covers the
+# remaining case (called from a shell that never sourced an rc file), so the
+# version check below cannot fail with "moon: not found".
 MOON_BIN="${MOON_HOME:-$HOME/.moon}/bin"
 if ! command -v moon >/dev/null 2>&1; then
   if [ ! -x "${MOON_BIN}/moon" ]; then
