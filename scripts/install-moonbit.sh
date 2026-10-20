@@ -15,8 +15,15 @@
 # Usage: sh scripts/install-moonbit.sh
 set -eu
 
-ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-PINNED="$(sh "${ROOT_DIR}/scripts/moon-version.sh")"
+# The script is copied to /opt during the CNB image build, so the pinned build
+# cannot be found relative to this file: look for `moon-version.sh` next to it
+# first, then in the source tree (this is how a developer runs it).
+HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+if [ -f "${HERE}/moon-version.sh" ]; then
+  PINNED="$(sh "${HERE}/moon-version.sh")"
+else
+  PINNED="$(sh "${HERE}/../scripts/moon-version.sh")"
+fi
 CLI="${MOONBIT_CLI:-https://cli.moonbitlang.cn}"
 
 echo "installing MoonBit from ${CLI} (expected build: ${PINNED})"
