@@ -7,10 +7,13 @@
 /// signature made `moon info` disagree between versions. Naming it here keeps
 /// the choice in one place, and the builtin itself is the same type either way.
 ///
-/// The alias is transparent: literals, arithmetic, `Int32`/`Int` interop and
-/// the runtime representation are unchanged. Do not declare another one to work
+/// The right-hand side is `Int32`, the name the compiler reduces it to: a newer
+/// `moon fmt` rewrites a bare `Int` here into `Int32`, so writing `Int` would
+/// make `moon fmt --check` fail. Both spellings mean the same type, and the
+/// alias is transparent — literals, arithmetic, `Int32`/`Int` interop and the
+/// runtime representation are unchanged. Do not declare another alias to work
 /// around a `.mbti` diff — see `docs/CONTRIBUTING.md`.
-pub type ClientInt = Int
+pub type ClientInt = Int32
 
 ///|
 /// Errors surfaced by the client.

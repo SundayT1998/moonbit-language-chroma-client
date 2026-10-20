@@ -189,16 +189,14 @@ second table.
 - **Counts and flags are `ClientInt`.** Signatures spell the integer type
   through the alias in `error.mbt` rather than the builtin directly. The alias is
   transparent, so nothing about the type changes.
-- **`moon info` output depends on the toolchain.** The name the compiler prints
-  for the builtin integer type differs between releases: CI's `0.1.20261012`
-  prints `Int`, a newer `0.1.20261016` prints `Int32`. Every generated `.mbti`
-  line spelled with a builtin type name therefore can only be in sync with one of
-  them, and `scripts/ci.sh` fails the `info` step on the diff. Two rules follow:
-  never spell a builtin integer type in a signature (go through `ClientInt`;
-  tests and locals are free to), and never hand-edit a `.mbti` to silence the
-  diff — either the source really changed (`moon info`, commit it) or the
-  toolchains disagree. The script prints the diff but treats it as information,
-  not as a reason to pass.
+- **Mind the `ClientInt` alias itself.** Two toolchain steps disagree about its
+  right-hand side: `moon fmt` from `0.1.20261016` (and later) rewrites a bare
+  `Int` after `=` into `Int32`, while the `.mbti` renderer may still print the
+  builtin as `Int`. Spelling the alias as `Int32` — the form `moon fmt` produces
+  and leaves alone — is therefore the only one that keeps `moon fmt --check`
+  quiet; the generated `.mbti` keeps whatever the renderer emits, and that is
+  the committed copy. Do not hand-edit a `.mbti` to match a local toolchain: run
+  `moon info` and commit the result.
 
 ## Commits and PRs
 
