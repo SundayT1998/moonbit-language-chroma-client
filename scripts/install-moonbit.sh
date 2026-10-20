@@ -30,27 +30,24 @@ CLI="${MOONBIT_CLI:-https://cli.moonbitlang.cn}"
 echo "installing MoonBit from ${CLI} (expected build: ${PINNED})"
 curl -fsSL "${CLI}/install/unix.sh" | bash
 
-# The installer only appends `~/.moon/bin` to the login shells' rc files, not
-# to the running process. The CNB image sets `ENV PATH` before calling this
-# script, and a developer already has `moon` on PATH; this fallback covers the
-# remaining case (called from a shell that never sourced an rc file), so the
-# version check below cannot fail with "moon: not found".
+# The installer only appends `~/.moon/bin` to the login shells' rc files, never
+# to the running process, so `moon` is reached by absolute path instead of by
+# name: a Dockerfile `RUN`, a `sh install-moonbit.sh` from a bare shell, and a
+# developer's own terminal all then run the same command, whichever of them
+# happens to have the directory on PATH. Same location as the installer's own
+# `$moon_home`, so `MOON_HOME` moves both together.
 MOON_BIN="${MOON_HOME:-$HOME/.moon}/bin"
-if ! command -v moon >/dev/null 2>&1; then
-  if [ ! -x "${MOON_BIN}/moon" ]; then
-    echo "error: the installer did not put moon in ${MOON_BIN}" >&2
-    exit 1
-  fi
-  PATH="${MOON_BIN}:${PATH}"
-  export PATH
+if [ ! -x "${MOON_BIN}/moon" ]; then
+  echo "error: the installer did not put moon in ${MOON_BIN}" >&2
+  exit 1
 fi
 
 # `moon version --all` prints the release, the moonc build and the runtimes,
 # e.g. `moon 0.1.20261016 (1af328f 2026-10-16) ~/.moon/bin/moon`. The release
 # is what decides how .mbti is rendered.
 echo "--- moon version --all ---"
-moon version --all
-if ! moon version --all 2>/dev/null | grep -q " ${PINNED} "; then
+"${MOON_BIN}/moon" version --all
+if ! "${MOON_BIN}/moon" version --all 2>/dev/null | grep -q " ${PINNED} "; then
   echo "error: installed MoonBit is not the build ${PINNED}." >&2
   echo "If the new build is wanted, update scripts/moon-version.sh and commit the" >&2
   echo "regenerated pkg.generated.mbti with it; otherwise the interface diff" >&2

@@ -29,18 +29,13 @@ RUN apt-get update \
 # 与仓库一致，`.cnb.yml` 的 `by`、本机 `sh scripts/install-moonbit.sh` 说的是
 # 同一件事，翻日志时不用换算落脚点。
 #
-# install-moonbit.sh 装完会跑 `moon version --all` 核对版本，所以 PATH 得先有
-# ~/.moon/bin。原先 ENV 写在它后面，那条 RUN 是在没有 moon 的环境里跑的：
-#
-#   /opt/scripts/install-moonbit.sh: 行 37: moon: 未找到命令   (exit 127)
-#
-# install/unix.sh 只往 ~/.zshrc / ~/.bashrc 里追加 PATH，不动当前进程，所以
-# 这一步必须自己带上。ENV 挪到 RUN 之前，`moon version --all` 那份核对才真
-# 正跑在镜像里。
-ENV PATH="/root/.moon/bin:${PATH}"
-
+# install-moonbit.sh 按 $MOON_HOME/bin/moon 自己拼路径，不依赖本层 RUN 的 PATH：
+# install/unix.sh 只往 ~/.zshrc / ~/.bashrc 追加 PATH，而每条 RUN 都是新 shell。
+# PATH 之前写在安装的 RUN 之前，等于用 ENV 遮住这个洞 —— 现在脚本自己认得路，
+# ENV 就只负责给后面的 RUN 用。
 COPY scripts/moon-version.sh scripts/install-moonbit.sh /opt/scripts/
 RUN MOONBIT_CLI="${MOONBIT_CLI}" sh /opt/scripts/install-moonbit.sh
 
-# 独立再跑一次，出问题时能一眼看出是安装还是安装后的核对挂了。
+ENV PATH="/root/.moon/bin:${PATH}"
+
 RUN moon version --all
