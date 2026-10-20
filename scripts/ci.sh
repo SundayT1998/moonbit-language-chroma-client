@@ -85,8 +85,14 @@ fi
 if has_step coverage; then
   log "moon coverage report -f summary"
   moon coverage report -f summary
-  log "moon coverage analyze"
-  moon coverage analyze
+  # `-f caret` rather than plain `moon coverage analyze`: the default report
+  # re-parses every source file with the bundled parser, which lags the
+  # compiler and rejects files the toolchain itself accepts (long `///|`
+  # blocks and annotations in this repo trip it, for one). The caret report
+  # prints the same uncovered lines without parsing anything, so the step
+  # reports coverage instead of failing on a parser version mismatch.
+  log "moon coverage report -f caret"
+  moon coverage report -f caret
   log "moon coverage report -f cobertura"
   # The cobertura report is what the gate below parses, and it doubles as the
   # artifact a reviewer can open when the summary is not enough.
