@@ -1,16 +1,15 @@
 ///|
 /// The integer this package uses for counts, limits, flags and status codes.
 ///
-/// A type alias rather than `Int32` written out at each site: the name the
-/// compiler prints for the builtin integer type changed once already (the
-/// 2026-10-12 toolchain turned what `moon info` used to render as `Int` into
-/// `Int32`), and every generated `.mbti` line spelled that way made `moon
-/// info` disagree between toolchain versions — `scripts/ci.sh` then fails on a
-/// diff nobody wrote. Naming the type here keeps that decision in one place.
+/// A type alias rather than the builtin spelled out at each site: the two are
+/// the same type (`Int32` and `Int` are the same builtin under two names), and
+/// the name `moon info` prints for it differs between toolchain releases. Going
+/// through one alias keeps that choice in one place instead of across every
+/// generated `.mbti` line, and keeps `Int32`/`Int` from being written as if they
+/// were two different types.
 ///
-/// The alias is transparent, so `ClientInt` *is* the builtin integer type in
-/// every way that matters: literals, arithmetic, `Int32`/`Int` interop and the
-/// runtime representation are unchanged.
+/// The alias is transparent: literals, arithmetic, `Int32`/`Int` interop and
+/// the runtime representation are unchanged.
 pub type ClientInt = Int32
 
 ///|

@@ -187,13 +187,20 @@ second table.
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
 - **Counts and flags are `ClientInt`.** Signatures spell the integer type
-  through the alias in `error.mbt` rather than writing `Int32` at the call site.
-  The alias is transparent, so nothing about the type changes; what changes is
-  that the name `moon info` prints for it stays in one place. It was rendered
-  as `Int` until the 2026-10-12 toolchain and as `Int32` after, and a `.mbti`
-  written by one version made the `info` step fail on the other (see
-  `scripts/ci.sh`). Do not spell the builtin type in source outside that one
-  declaration.
+  through the alias in `error.mbt` rather than writing `Int32`/`Int` at the call
+  site. The alias is transparent, so nothing about the type changes; what
+  changes is that the source names one type instead of two builtins that are
+  the same type under different spellings.
+- **`moon info` and the toolchain version are separate problems.** The `.mbti`
+  renderer differs between releases: `0.1.20261012` prints the builtin integer
+  type as `Int`, `0.1.20261016` as `Int32`, so a `.mbti` written by one version
+  reads as stale on the other. Two things follow: do not spell a builtin
+  integer type in the source (go through `ClientInt`), and do not edit a `.mbti`
+  to silence an `moon info` diff — either the source really changed (`moon
+  info`, commit it) or the toolchains disagree (align the toolchain, do not
+  chase the renderer). `scripts/ci.sh` fails on that diff and prints it, with
+  the generated interfaces under `build/release/build_interface_files` deleted
+  first so only the checked-in files are compared.
 
 ## Commits and PRs
 

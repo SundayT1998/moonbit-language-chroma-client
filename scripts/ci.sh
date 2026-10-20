@@ -60,19 +60,28 @@ fi
 if has_step info; then
   log "moon info"
   moon info
-  # `moon info` regenerates the .mbti interfaces; a non-empty diff means the
-  # committed ones are stale. Only tracked files are compared, so build output
-  # (e.g. cobertura.xml) or a local _build/ never fails the run.
+  # `moon info` rewrites the checked-in .mbti interfaces, so a .mbti that is not
+  # under version control never shows up as a diff. The repo keeps only those;
+  # anything else generated here is neither asserted nor left behind.
+  log "build/release/build_interface_files"
+  if [ -d build/release/build_interface_files ]; then
+    find build/release/build_interface_files -name '*.mbti' -type f -delete
+  fi
+  # Never compare the whole worktree: what is checked is the interfaces, and a
+  # `git status` here also reports whatever else the runner happens to have
+  # touched. --untracked-files=no keeps build output (cobertura.xml, _build/)
+  # out of it, and the path list keeps it to the files `moon info` owns.
   log "git status --porcelain"
-  # Written to a file rather than captured in a shell variable: a dirty
-  # worktree has to reach the explicit check below, and keeping the
-  # inspection and the verdict apart makes the failure message readable.
-  git status --porcelain --untracked-files=no > .mbti-drift.txt
+  git status --porcelain --untracked-files=no -- '*.mbti' > .mbti-drift.txt
   if [ -s .mbti-drift.txt ]; then
     echo "the generated .mbti files are stale; run \`moon info\` and commit them:"
     cat .mbti-drift.txt
-    echo "--- diagnostic: what this toolchain wrote ---"
-    git --no-pager diff -- pkg.generated.mbti | head -60
+    echo "--- what this toolchain wrote ---"
+    # Which lines differ, not just that they do: the two toolchains seen so far
+    # (0.1.20261012 and 0.1.20261016) print the builtin integer type under
+    # different names, so a diff here is either a stale file or a renderer
+    # mismatch, and the diff is what tells them apart.
+    git --no-pager diff -- '*.mbti'
     rm -f .mbti-drift.txt
     exit 1
   fi
