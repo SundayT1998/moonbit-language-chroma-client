@@ -7,15 +7,15 @@ import {
 }
 
 // Values
-pub const MAX_RESPONSE_BYTES : Int = 33554432
+pub const MAX_RESPONSE_BYTES : Int32 = 33554432
 
-pub const PEEK_LIMIT : Int = 100
+pub const PEEK_LIMIT : Int32 = 100
 
 pub const RETRY_DELAY_HEADER : String = "x-chroma-retry-delay-ms"
 
 pub const TIMEOUT_HEADER : String = "x-chroma-timeout-ms"
 
-pub fn api_error(Int, String) -> ChromaError
+pub fn api_error(Int32, String) -> ChromaError
 
 pub fn append_query(String, Array[(String, String)]) -> String
 
@@ -37,15 +37,15 @@ pub fn metadata_to_json(Array[(String, MetadataValue)]) -> Json
 
 pub fn records_to_columns(Array[Record]) -> Json
 
-pub fn request_retry_delay_ms(Request) -> Int?
+pub fn request_retry_delay_ms(Request) -> Int32?
 
-pub fn request_timeout_ms(Request) -> Int?
+pub fn request_timeout_ms(Request) -> Int32?
 
-pub fn validate_limit_offset(Int?, Int?) -> Unit raise ChromaError
+pub fn validate_limit_offset(Int32?, Int32?) -> Unit raise ChromaError
 
-pub fn validate_n_results(Int) -> Unit raise ChromaError
+pub fn validate_n_results(Int32) -> Unit raise ChromaError
 
-pub fn validate_paging(Int?, Int?) -> Unit raise ChromaError
+pub fn validate_paging(Int32?, Int32?) -> Unit raise ChromaError
 
 pub fn validate_query_inputs(String, Array[Json]) -> Unit raise ChromaError
 
@@ -84,7 +84,7 @@ pub fn without_internal_headers(Request) -> Request
 // Errors
 pub(all) suberror ChromaError {
   Transport(String)
-  Status(Int, String)
+  Status(Int32, String)
   Api(ApiError)
   Decode(String)
   InvalidArgument(String)
@@ -94,19 +94,19 @@ pub fn ChromaError::is_retryable(Self) -> Bool
 pub fn ChromaError::message(Self) -> String
 pub fn ChromaError::not_equal(Self, Self) -> Bool
 pub fn ChromaError::output(Self, &Logger) -> Unit
-pub fn ChromaError::status_code(Self) -> Int?
+pub fn ChromaError::status_code(Self) -> Int32?
 pub fn ChromaError::to_string(Self) -> String
 
 // Types and methods
 pub(all) struct ApiError {
-  status : Int
+  status : Int32
   error_code : String
   message : String
   body : String
   details : Json
 } derive(Eq, @debug.Debug)
 pub fn ApiError::equal(Self, Self) -> Bool
-pub fn ApiError::from_json(Int, String) -> Self
+pub fn ApiError::from_json(Int32, String) -> Self
 pub fn ApiError::not_equal(Self, Self) -> Bool
 pub fn ApiError::output(Self, &Logger) -> Unit
 pub fn ApiError::to_repr(Self) -> @debug.Repr
@@ -126,10 +126,10 @@ pub(all) struct ChromaClient[T] {
 pub fn[T : Transport] ChromaClient::add(Self[T], String, Array[Record]) -> Unit raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::add_async(Self[T], String, Array[Record]) -> Unit raise ChromaError
 pub fn[T] ChromaClient::config(Self[T]) -> Config
-pub fn[T : Transport] ChromaClient::count(Self[T], String) -> Int raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::count_async(Self[T], String) -> Int raise ChromaError
-pub fn[T : Transport] ChromaClient::count_collections(Self[T]) -> Int raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::count_collections_async(Self[T]) -> Int raise ChromaError
+pub fn[T : Transport] ChromaClient::count(Self[T], String) -> Int32 raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::count_async(Self[T], String) -> Int32 raise ChromaError
+pub fn[T : Transport] ChromaClient::count_collections(Self[T]) -> Int32 raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::count_collections_async(Self[T]) -> Int32 raise ChromaError
 pub fn[T : Transport] ChromaClient::create_collection(Self[T], String, config? : CollectionConfig) -> Collection raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::create_collection_async(Self[T], String, config? : CollectionConfig) -> Collection raise ChromaError
 pub fn[T : Transport] ChromaClient::create_database(Self[T]) -> Unit raise ChromaError
@@ -148,17 +148,17 @@ pub fn[T : Transport] ChromaClient::heartbeat(Self[T]) -> Int64 raise ChromaErro
 pub async fn[T : AsyncTransport] ChromaClient::heartbeat_async(Self[T]) -> Int64 raise ChromaError
 pub fn[T : Transport] ChromaClient::identity(Self[T]) -> Identity raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::identity_async(Self[T]) -> Identity raise ChromaError
-pub fn[T : Transport] ChromaClient::list_collections(Self[T], limit? : Int, offset? : Int) -> Array[Collection] raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::list_collections_async(Self[T], limit? : Int, offset? : Int) -> Array[Collection] raise ChromaError
+pub fn[T : Transport] ChromaClient::list_collections(Self[T], limit? : Int32, offset? : Int32) -> Array[Collection] raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::list_collections_async(Self[T], limit? : Int32, offset? : Int32) -> Array[Collection] raise ChromaError
 pub fn[T : Transport] ChromaClient::modify_collection(Self[T], String, new_name? : String?, metadata? : Array[(String, MetadataValue)]?) -> Unit raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::modify_collection_async(Self[T], String, new_name? : String?, metadata? : Array[(String, MetadataValue)]?) -> Unit raise ChromaError
 pub fn[T] ChromaClient::new(T, config? : Config) -> Self[T]
-pub fn[T : Transport] ChromaClient::peek(Self[T], String, limit? : Int, include_fields? : Include) -> QueryResult raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::peek_async(Self[T], String, limit? : Int, include_fields? : Include) -> QueryResult raise ChromaError
+pub fn[T : Transport] ChromaClient::peek(Self[T], String, limit? : Int32, include_fields? : Include) -> QueryResult raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::peek_async(Self[T], String, limit? : Int32, include_fields? : Include) -> QueryResult raise ChromaError
 pub fn[T : Transport] ChromaClient::preflight(Self[T]) -> PreflightChecks raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::preflight_async(Self[T]) -> PreflightChecks raise ChromaError
-pub fn[T : Transport] ChromaClient::query_embeddings(Self[T], String, Array[Array[Double]], n_results? : Int, include_fields? : Include, filter? : Filter) -> QueryResult raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(Self[T], String, Array[Array[Double]], n_results? : Int, include_fields? : Include, filter? : Filter) -> QueryResult raise ChromaError
+pub fn[T : Transport] ChromaClient::query_embeddings(Self[T], String, Array[Array[Double]], n_results? : Int32, include_fields? : Include, filter? : Filter) -> QueryResult raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(Self[T], String, Array[Array[Double]], n_results? : Int32, include_fields? : Include, filter? : Filter) -> QueryResult raise ChromaError
 pub fn[T : Transport] ChromaClient::update(Self[T], String, Array[Record], filter? : Filter) -> Unit raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::update_async(Self[T], String, Array[Record], filter? : Filter) -> Unit raise ChromaError
 pub fn[T : Transport] ChromaClient::upsert(Self[T], String, Array[Record]) -> Unit raise ChromaError
@@ -171,8 +171,8 @@ pub(all) struct Collection {
   name : String
   metadata : Array[(String, MetadataValue)]
   configuration : Json
-  log_position : Int
-  version : Int
+  log_position : Int32
+  version : Int32
 } derive(Eq, @debug.Debug)
 pub fn Collection::equal(Self, Self) -> Bool
 pub fn Collection::from_json(Json) -> Self raise ChromaError
@@ -194,30 +194,30 @@ pub(all) struct Config {
   tenant : String
   database : String
   headers : Map[String, String]
-  timeout_ms : Int
+  timeout_ms : Int32
 } derive(Eq, @debug.Debug)
 pub fn Config::equal(Self, Self) -> Bool
-pub fn Config::new(endpoint? : String, tenant? : String, database? : String, headers? : Map[String, String], timeout_ms? : Int) -> Self
+pub fn Config::new(endpoint? : String, tenant? : String, database? : String, headers? : Map[String, String], timeout_ms? : Int32) -> Self
 pub fn Config::not_equal(Self, Self) -> Bool
 pub fn Config::to_repr(Self) -> @debug.Repr
 pub fn Config::with_basic_auth(Self, String, String) -> Self
 pub fn Config::with_header(Self, String, String) -> Self
 pub fn Config::with_headers(Self, Map[String, String]) -> Self
-pub fn Config::with_timeout_ms(Self, Int) -> Self
+pub fn Config::with_timeout_ms(Self, Int32) -> Self
 pub fn Config::with_token(Self, String) -> Self
 
 pub(all) struct Filter {
   where_clause : Json?
   where_document_clause : Json?
   ids : Array[String]
-  limit : Int?
-  offset : Int?
+  limit : Int32?
+  offset : Int32?
 } derive(Eq, @debug.Debug)
 pub fn Filter::equal(Self, Self) -> Bool
-pub fn Filter::new(where_clause? : Json?, where_document_clause? : Json?, ids? : Array[String], limit? : Int?, offset? : Int?) -> Self
+pub fn Filter::new(where_clause? : Json?, where_document_clause? : Json?, ids? : Array[String], limit? : Int32?, offset? : Int32?) -> Self
 pub fn Filter::not_equal(Self, Self) -> Bool
 pub fn Filter::to_repr(Self) -> @debug.Repr
-pub fn Filter::with_limit(Self, Int) -> Self
+pub fn Filter::with_limit(Self, Int32) -> Self
 pub fn Filter::with_metadata(Self, String, MetadataValue) -> Self
 
 pub(all) struct Identity {
@@ -247,7 +247,7 @@ pub fn Include::to_repr(Self) -> @debug.Repr
 pub(all) struct MemoryTransport {
   responses : Array[Response]
   observed : Array[Request]
-  cursor : @ref.Ref[Int]
+  cursor : @ref.Ref[Int32]
 } derive(@debug.Debug)
 pub fn MemoryTransport::last_request(Self) -> Request?
 pub fn MemoryTransport::new(responses? : Array[Response]) -> Self
@@ -258,7 +258,7 @@ pub impl Transport for MemoryTransport
 
 pub(all) enum MetadataValue {
   MString(String)
-  MInt(Int)
+  MInt(Int32)
   MFloat(Double)
   MBool(Bool)
   MNull
@@ -283,7 +283,7 @@ pub fn Method::to_repr(Self) -> @debug.Repr
 pub fn Method::to_string(Self) -> String
 
 pub(all) struct PreflightChecks {
-  max_batch_size : Int?
+  max_batch_size : Int32?
   raw : Json
 } derive(Eq, @debug.Debug)
 pub fn PreflightChecks::equal(Self, Self) -> Bool
@@ -330,35 +330,35 @@ pub fn Request::not_equal(Self, Self) -> Bool
 pub fn Request::to_repr(Self) -> @debug.Repr
 
 pub(all) struct Response {
-  status : Int
+  status : Int32
   headers : Map[String, String]
   body : String
 } derive(Eq, @debug.Debug)
 pub fn Response::equal(Self, Self) -> Bool
-pub fn Response::json(Int, String, headers? : Map[String, String]) -> Self
+pub fn Response::json(Int32, String, headers? : Map[String, String]) -> Self
 pub fn Response::not_equal(Self, Self) -> Bool
 pub fn Response::to_repr(Self) -> @debug.Repr
 
 pub(all) struct RetryPolicy {
   enabled : Bool
-  max_attempts : Int
-  initial_delay_ms : Int
-  max_delay_ms : Int
+  max_attempts : Int32
+  initial_delay_ms : Int32
+  max_delay_ms : Int32
   backoff_factor : Double
 } derive(Eq, @debug.Debug)
-pub fn RetryPolicy::delay_ms(Self, Int) -> Int
+pub fn RetryPolicy::delay_ms(Self, Int32) -> Int32
 pub fn RetryPolicy::equal(Self, Self) -> Bool
-pub fn RetryPolicy::new(enabled? : Bool, max_attempts? : Int, initial_delay_ms? : Int, max_delay_ms? : Int, backoff_factor? : Double) -> Self
+pub fn RetryPolicy::new(enabled? : Bool, max_attempts? : Int32, initial_delay_ms? : Int32, max_delay_ms? : Int32, backoff_factor? : Double) -> Self
 pub fn RetryPolicy::not_equal(Self, Self) -> Bool
 pub fn RetryPolicy::to_repr(Self) -> @debug.Repr
 
 pub(all) struct RetryTransport[T] {
   inner : T
   policy : RetryPolicy
-  on_retry : ((Int, Int, ChromaError) -> Unit)?
+  on_retry : ((Int32, Int32, ChromaError) -> Unit)?
 }
 pub fn[T] RetryTransport::new(T, policy? : RetryPolicy) -> Self[T]
-pub fn[T] RetryTransport::on_retry(Self[T], (Int, Int, ChromaError) -> Unit) -> Self[T]
+pub fn[T] RetryTransport::on_retry(Self[T], (Int32, Int32, ChromaError) -> Unit) -> Self[T]
 pub fn[T] RetryTransport::policy(Self[T]) -> RetryPolicy
 pub fn[T : Transport] RetryTransport::send(Self[T], Request) -> Response raise
 pub fn[T] RetryTransport::with_policy(Self[T], RetryPolicy) -> Self[T]
@@ -366,20 +366,20 @@ pub impl[T : Transport] Transport for RetryTransport[T]
 
 pub(all) struct TimeoutAsyncTransport[T] {
   inner : T
-  timeout_ms : Int
+  timeout_ms : Int32
 }
 pub fn[T] TimeoutAsyncTransport::from_config(T, Config) -> Self[T]
-pub fn[T] TimeoutAsyncTransport::new(T, Int) -> Self[T]
+pub fn[T] TimeoutAsyncTransport::new(T, Int32) -> Self[T]
 pub async fn[T : AsyncTransport] TimeoutAsyncTransport::send_async(Self[T], Request) -> Response
-pub fn[T] TimeoutAsyncTransport::timeout_ms(Self[T]) -> Int
+pub fn[T] TimeoutAsyncTransport::timeout_ms(Self[T]) -> Int32
 pub impl[T : AsyncTransport] AsyncTransport for TimeoutAsyncTransport[T]
 
 pub(all) struct TimeoutTransport[T] {
   inner : T
-  timeout_ms : Int
+  timeout_ms : Int32
 }
 pub fn[T] TimeoutTransport::from_config(T, Config) -> Self[T]
-pub fn[T] TimeoutTransport::new(T, Int) -> Self[T]
+pub fn[T] TimeoutTransport::new(T, Int32) -> Self[T]
 pub fn[T : Transport] TimeoutTransport::send(Self[T], Request) -> Response raise
 pub impl[T : Transport] Transport for TimeoutTransport[T]
 
