@@ -15,15 +15,16 @@
 # Usage: sh scripts/install-moonbit.sh
 set -eu
 
-# The script is copied to /opt during the CNB image build, so the pinned build
-# cannot be found relative to this file: look for `moon-version.sh` next to it
-# first, then in the source tree (this is how a developer runs it).
+# The CNB image build copies this script and `moon-version.sh` into `/opt` (the
+# `by` lists in `.cnb.yml`), and a local run starts from `scripts/` — so the
+# pinned build is always the file *next to* this one. A missing file means a
+# broken checkout, not a path to guess.
 HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-if [ -f "${HERE}/moon-version.sh" ]; then
-  PINNED="$(sh "${HERE}/moon-version.sh")"
-else
-  PINNED="$(sh "${HERE}/../scripts/moon-version.sh")"
+if [ ! -f "${HERE}/moon-version.sh" ]; then
+  echo "error: ${HERE}/moon-version.sh is missing" >&2
+  exit 1
 fi
+PINNED="$(sh "${HERE}/moon-version.sh")"
 CLI="${MOONBIT_CLI:-https://cli.moonbitlang.cn}"
 
 echo "installing MoonBit from ${CLI} (expected build: ${PINNED})"
