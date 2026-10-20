@@ -71,6 +71,8 @@ if has_step info; then
   if [ -s .mbti-drift.txt ]; then
     echo "the generated .mbti files are stale; run \`moon info\` and commit them:"
     cat .mbti-drift.txt
+    echo "--- diagnostic: what this toolchain wrote ---"
+    git --no-pager diff -- pkg.generated.mbti | head -60
     rm -f .mbti-drift.txt
     exit 1
   fi
