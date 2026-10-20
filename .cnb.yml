@@ -25,7 +25,11 @@
 # .github/workflows/ci.yml).
 .integration: &integration
   docker:
-    build: .cnb/Dockerfile
+    build:
+      dockerfile: .cnb/Dockerfile
+      by:
+        - scripts/install-moonbit.sh
+        - scripts/moon-version.sh
   services:
     - docker
   runner:
@@ -56,7 +60,11 @@ main:
 $:
   vscode:
     - docker:
-        build: .cnb/Dockerfile
+        build:
+          dockerfile: .cnb/Dockerfile
+          by:
+            - scripts/install-moonbit.sh
+            - scripts/moon-version.sh
       services:
         - vscode
         - docker
