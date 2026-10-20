@@ -186,18 +186,16 @@ second table.
   and review the `.mbti` diff. If the diff is empty, the change was not visible
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
-- **The toolchain version is pinned in `.cnb/Dockerfile`.** `moon info` renders
-  the same builtin integer type as `Int` on `0.1.20261012` and as `Int32` on
-  `0.1.20261016`, so a checked-in `.mbti` can only agree with one of them. The
-  image installs `MOONBIT_VERSION`, not `latest`, and the committed `.mbti` is
-  what that version writes. Keep your local toolchain on the same version, so
-  `moon info` on your machine and in CI tell you the same thing.
-- **Never hand-edit a `.mbti` to silence a diff.** Either the source really
-  changed — run `moon info` and commit the result — or the versions differ;
-  then align the version. CI does not compare the committed file against the
-  runner's renderer for the `Int`/`Int32` reason above: it runs `moon info`
-  twice and fails only when the second run moves the file, which means the file
-  was edited by hand or predates the source.
+- **The toolchain is `latest`, and every job installs it the same way.** `moon
+  info` renders the same builtin integer type as `Int` on `0.1.20261012` and as
+  `Int32` on `0.1.20261016`; the installer only publishes `latest` and
+  `nightly`, so a release number in `.cnb/Dockerfile` or `ci.yml` 403s. Keep
+  your local `moon` on `latest` too, or `moon info` will disagree with CI.
+- **Never hand-edit a `.mbti` to silence a diff.** CI does not compare the
+  committed file against the runner's renderer for exactly that `Int`/`Int32`
+  reason. It runs `moon info` twice and fails only when the second run moves the
+  file, which means the file was edited by hand or predates the source — the
+  fix is `moon info` and a commit, not a mass rename of `Int32`.
 - **Do not hide the builtin integer type behind a type alias.** `moon info`
   inlines aliases, so a `.mbti` generated from a signature spelled with one
   still names the builtin — the alias buys nothing for the diff above, and it
