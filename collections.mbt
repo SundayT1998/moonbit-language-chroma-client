@@ -6,8 +6,8 @@
 /// returns everything.
 pub fn[T : Transport] ChromaClient::list_collections(
   self : ChromaClient[T],
-  limit~ : ClientInt = 0,
-  offset~ : ClientInt = 0,
+  limit~ : Int32 = 0,
+  offset~ : Int32 = 0,
 ) -> Array[Collection] raise ChromaError {
   let response = self.send_json(Get, self.list_collections_path(limit, offset))
   let items = match response {
@@ -25,7 +25,7 @@ pub fn[T : Transport] ChromaClient::list_collections(
 /// Counts the collections in the configured tenant and database.
 pub fn[T : Transport] ChromaClient::count_collections(
   self : ChromaClient[T],
-) -> ClientInt raise ChromaError {
+) -> Int32 raise ChromaError {
   let response = self.send_json(
     Get,
     self.database_prefix() + "/collections_count",
@@ -200,7 +200,7 @@ fn is_uuid_v4(value : String) -> Bool {
 pub fn[T : Transport] ChromaClient::count(
   self : ChromaClient[T],
   collection_id : String,
-) -> ClientInt raise ChromaError {
+) -> Int32 raise ChromaError {
   let path = self.collection_path(collection_id) + "/count"
   decode_count(self.send_json(Get, path), "collections/{id}/count")
 }
@@ -220,7 +220,7 @@ pub fn[T : Transport] ChromaClient::count(
 pub fn[T : Transport] ChromaClient::peek(
   self : ChromaClient[T],
   collection_id : String,
-  limit~ : ClientInt = 10,
+  limit~ : Int32 = 10,
   include_fields~ : Include = Include::default(),
 ) -> QueryResult raise ChromaError {
   let body = peek_body(limit, include_fields)
@@ -233,7 +233,7 @@ pub fn[T : Transport] ChromaClient::peek(
 ///
 /// `peek` is a `get` with one page and no filter, so the body has the same
 /// shape `get` builds — it just always carries a limit.
-fn peek_body(limit : ClientInt, include_fields : Include) -> Json {
+fn peek_body(limit : Int32, include_fields : Include) -> Json {
   let body : Map[String, Json] = Map([])
   body["limit"] = Json::number(clamp_peek_limit(limit).to_double())
   body["include"] = include_fields.to_json()
@@ -242,7 +242,7 @@ fn peek_body(limit : ClientInt, include_fields : Include) -> Json {
 
 ///|
 /// The largest `limit` `peek` will send.
-pub const PEEK_LIMIT : ClientInt = 100
+pub const PEEK_LIMIT : Int32 = 100
 
 ///|
 /// Creates the database this client is configured for.
@@ -287,7 +287,7 @@ fn[T] ChromaClient::create_database_body(self : ChromaClient[T]) -> Json {
 
 ///|
 /// Clamps a peek limit into `1..=PEEK_LIMIT`.
-fn clamp_peek_limit(limit : ClientInt) -> ClientInt {
+fn clamp_peek_limit(limit : Int32) -> Int32 {
   if limit < 1 {
     1
   } else if limit > PEEK_LIMIT {
@@ -301,8 +301,8 @@ fn clamp_peek_limit(limit : ClientInt) -> ClientInt {
 /// Builds the collections listing path, including the optional paging query.
 fn[T] ChromaClient::list_collections_path(
   self : ChromaClient[T],
-  limit : ClientInt,
-  offset : ClientInt,
+  limit : Int32,
+  offset : Int32,
 ) -> String {
   let path = self.database_prefix() + "/collections"
   let params : Array[(String, String)] = []

@@ -8,11 +8,11 @@ pub(all) struct RetryPolicy {
   /// Whether to retry at all. `false` makes the transport a pass-through.
   enabled : Bool
   /// Total attempts per request, including the first one. Minimum 1.
-  max_attempts : ClientInt
+  max_attempts : Int32
   /// Delay before the first retry, in milliseconds.
-  initial_delay_ms : ClientInt
+  initial_delay_ms : Int32
   /// Ceiling for the delay, in milliseconds.
-  max_delay_ms : ClientInt
+  max_delay_ms : Int32
   /// Multiplier applied to the delay after each attempt.
   backoff_factor : Double
 } derive(Eq, Debug)
@@ -22,9 +22,9 @@ pub(all) struct RetryPolicy {
 /// to opt in to the retry behaviour.
 pub fn RetryPolicy::new(
   enabled~ : Bool = false,
-  max_attempts~ : ClientInt = 3,
-  initial_delay_ms~ : ClientInt = 200,
-  max_delay_ms~ : ClientInt = 5000,
+  max_attempts~ : Int32 = 3,
+  initial_delay_ms~ : Int32 = 200,
+  max_delay_ms~ : Int32 = 5000,
   backoff_factor~ : Double = 2.0,
 ) -> RetryPolicy {
   {
@@ -55,10 +55,7 @@ pub fn RetryPolicy::new(
 ///|
 /// The delay to wait before attempt `attempt` (0-based) of the backoff
 /// sequence, capped at `max_delay_ms`.
-pub fn RetryPolicy::delay_ms(
-  self : RetryPolicy,
-  attempt : ClientInt,
-) -> ClientInt {
+pub fn RetryPolicy::delay_ms(self : RetryPolicy, attempt : Int32) -> Int32 {
   let mut delay = self.initial_delay_ms.to_double()
   let mut index = 0
   while index < attempt {
@@ -87,7 +84,7 @@ pub fn RetryPolicy::delay_ms(
 pub(all) struct RetryTransport[T] {
   inner : T
   policy : RetryPolicy
-  on_retry : ((ClientInt, ClientInt, ChromaError) -> Unit)?
+  on_retry : ((Int32, Int32, ChromaError) -> Unit)?
 }
 
 ///|
@@ -111,7 +108,7 @@ pub fn[T] RetryTransport::new(
 /// a browser build could sleep with `setTimeout` there.
 pub fn[T] RetryTransport::on_retry(
   self : RetryTransport[T],
-  handler : (ClientInt, ClientInt, ChromaError) -> Unit,
+  handler : (Int32, Int32, ChromaError) -> Unit,
 ) -> RetryTransport[T] {
   { ..self, on_retry: Some(handler), }
 }

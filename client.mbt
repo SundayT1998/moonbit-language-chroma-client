@@ -73,7 +73,7 @@ fn[T] ChromaClient::request_headers(
 /// Truncating is not an option, because a half-parsed result set would look
 /// like data loss. A response past the limit fails loudly instead, and the
 /// caller can narrow `include`, lower `n_results` or page with `limit`.
-pub const MAX_RESPONSE_BYTES : ClientInt = 32 * 1024 * 1024
+pub const MAX_RESPONSE_BYTES : Int32 = 32 * 1024 * 1024
 
 ///|
 /// Sends a request through the transport, mapping non-2xx responses to
@@ -196,7 +196,7 @@ fn required_string(json : Json, key : String) -> String raise ChromaError {
 /// (`GET /collections/{id}/count` returns `3`, not `{"count": 3}`). A
 /// `{"count": n}` envelope is accepted too, so a server that wraps the value
 /// still decodes.
-fn decode_count(json : Json, endpoint : String) -> ClientInt raise ChromaError {
+fn decode_count(json : Json, endpoint : String) -> Int32 raise ChromaError {
   match json {
     Json::Number(n, ..) => n.to_int()
     Json::Object(fields) =>
@@ -270,7 +270,7 @@ fn[T] ChromaClient::collection_path(
 /// Checks that the server is reachable and returns its heartbeat timestamp.
 ///
 /// Chroma answers `{"nanosecond heartbeat": <ns since the epoch>}`. The
-/// nanoseconds do not fit an `ClientInt`, so the value is returned as an `Int64`;
+/// nanoseconds do not fit an `Int32`, so the value is returned as an `Int64`;
 /// a server that answers with a bare number (or with an unexpected shape) is
 /// accepted too, since the point of the call is reachability rather than the
 /// timestamp itself.

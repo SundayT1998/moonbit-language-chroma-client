@@ -85,8 +85,8 @@ pub async fn[T : AsyncTransport] ChromaClient::version_async(
 /// optional paging as `list_collections`.
 pub async fn[T : AsyncTransport] ChromaClient::list_collections_async(
   self : ChromaClient[T],
-  limit~ : ClientInt = 0,
-  offset~ : ClientInt = 0,
+  limit~ : Int32 = 0,
+  offset~ : Int32 = 0,
 ) -> Array[Collection] raise ChromaError {
   let response = self.send_json_async(
     Get,
@@ -107,7 +107,7 @@ pub async fn[T : AsyncTransport] ChromaClient::list_collections_async(
 /// Counts the collections in the configured tenant and database.
 pub async fn[T : AsyncTransport] ChromaClient::count_collections_async(
   self : ChromaClient[T],
-) -> ClientInt raise ChromaError {
+) -> Int32 raise ChromaError {
   let response = self.send_json_async(
     Get,
     self.database_prefix() + "/collections_count",
@@ -186,7 +186,7 @@ pub async fn[T : AsyncTransport] ChromaClient::delete_collection_async(
 pub async fn[T : AsyncTransport] ChromaClient::count_async(
   self : ChromaClient[T],
   collection_id : String,
-) -> ClientInt raise ChromaError {
+) -> Int32 raise ChromaError {
   let path = self.collection_path(collection_id) + "/count"
   decode_count(self.send_json_async(Get, path), "collections/{id}/count")
 }
@@ -280,7 +280,7 @@ pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(
   self : ChromaClient[T],
   collection_id : String,
   embeddings : Array[Embedding],
-  n_results~ : ClientInt = 10,
+  n_results~ : Int32 = 10,
   include_fields~ : Include = Include::default(),
   filter~ : Filter = Filter::new(),
 ) -> QueryResult raise ChromaError {
@@ -306,7 +306,7 @@ pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(
 pub async fn[T : AsyncTransport] ChromaClient::peek_async(
   self : ChromaClient[T],
   collection_id : String,
-  limit~ : ClientInt = 10,
+  limit~ : Int32 = 10,
   include_fields~ : Include = Include::default(),
 ) -> QueryResult raise ChromaError {
   let body = peek_body(limit, include_fields)

@@ -8,7 +8,7 @@ pub(all) struct Config {
   tenant : String
   database : String
   headers : Map[String, String]
-  timeout_ms : ClientInt
+  timeout_ms : Int32
 } derive(Eq, Debug)
 
 ///|
@@ -19,7 +19,7 @@ pub fn Config::new(
   tenant~ : String = "default_tenant",
   database~ : String = "default_database",
   headers~ : Map[String, String] = {},
-  timeout_ms~ : ClientInt = 30000,
+  timeout_ms~ : Int32 = 30000,
 ) -> Config {
   { endpoint, tenant, database, headers, timeout_ms, }
 }
@@ -79,7 +79,7 @@ pub fn Config::with_header(
 /// that header into a real `@async.with_timeout` — the bundled
 /// `AsyncHttpTransport` does, because only a transport owns a socket. A
 /// transport that ignores the header still works; it just has no deadline.
-pub fn Config::with_timeout_ms(self : Config, timeout_ms : ClientInt) -> Config {
+pub fn Config::with_timeout_ms(self : Config, timeout_ms : Int32) -> Config {
   { ..self, timeout_ms, }
 }
 
@@ -90,7 +90,7 @@ pub fn Config::with_timeout_ms(self : Config, timeout_ms : ClientInt) -> Config 
 /// models directly.
 pub(all) enum MetadataValue {
   MString(String)
-  MInt(ClientInt)
+  MInt(Int32)
   MFloat(Double)
   MBool(Bool)
   MNull
