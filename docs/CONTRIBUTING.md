@@ -197,6 +197,14 @@ second table.
   quiet; the generated `.mbti` keeps whatever the renderer emits, and that is
   the committed copy. Do not hand-edit a `.mbti` to match a local toolchain: run
   `moon info` and commit the result.
+- **A `.mbti` diff across toolchain versions is not a failure.** Which spelling
+  the renderer picks for the builtin integer (`Int` or `Int32`) depends on the
+  compiler that wrote the file, so two releases disagree on a file that is
+  equally correct in both. CI does not compare the committed file against the
+  runner's renderer for that reason; it runs `moon info` twice and fails only if
+  the second run moves the file (hand-edited, or older than the source), which
+  is a real problem. Do not "fix" a red run by rewriting every `Int32` in a
+  `.mbti` — that just moves the red to the next runner.
 
 ## Commits and PRs
 
