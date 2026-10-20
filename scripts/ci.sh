@@ -4,7 +4,8 @@
 # GitHub Actions (.github/workflows/ci.yml) and CNB (.cnb.yml) both call this
 # script so the checks stay identical on every platform. It assumes `moon` is
 # already on PATH: GitHub installs it in the workflow, CNB bakes it into
-# .cnb/Dockerfile.
+# .cnb/Dockerfile. Both go through scripts/install-moonbit.sh, which checks the
+# build against scripts/moon-version.sh.
 #
 # The tests that need a real Chroma server live in a separate script
 # (scripts/integration.sh), because they need Docker and a published image.

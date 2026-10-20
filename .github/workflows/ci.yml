@@ -25,12 +25,12 @@ jobs:
       # only updates PATH for future processes, so the runner's own PATH is
       # extended by hand in both branches.
       #
-      # The installers only publish `latest` and `nightly` for pinned tags; a
-      # release number such as 0.1.20261016 403s. `moon info` renders the same
-      # builtin integer differently across releases (`Int` on 0.1.20261012,
-      # `Int32` on 0.1.20261016), so scripts/ci.sh checks that the generated
-      # `.mbti` files are stable across two runs instead of matching one
-      # particular renderer.
+      # The installer only publishes `latest` and `nightly`: a release number
+      # such as 0.1.20261016 403s, which is what broke the CNB image build.
+      # scripts/install-moonbit.sh therefore installs `latest` and then checks
+      # the result against scripts/moon-version.sh, which is the build the
+      # checked-in `.mbti` was made with (`moon info` prints the builtin integer
+      # type as `Int` on 0.1.20261012 and as `Int32` on 0.1.20261016).
       - name: Install MoonBit
         shell: bash
         run: |
@@ -38,7 +38,7 @@ jobs:
             powershell -NoProfile -Command "Set-ExecutionPolicy RemoteSigned -Scope CurrentUser; irm https://cli.moonbitlang.com/install/powershell.ps1 | iex"
             echo "${USERPROFILE}/.moon/bin" >> "$GITHUB_PATH"
           else
-            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+            MOONBIT_CLI=https://cli.moonbitlang.com sh scripts/install-moonbit.sh
             echo "${HOME}/.moon/bin" >> "$GITHUB_PATH"
           fi
 
@@ -67,12 +67,12 @@ jobs:
       # only updates PATH for future processes, so the runner's own PATH is
       # extended by hand in both branches.
       #
-      # The installers only publish `latest` and `nightly` for pinned tags; a
-      # release number such as 0.1.20261016 403s. `moon info` renders the same
-      # builtin integer differently across releases (`Int` on 0.1.20261012,
-      # `Int32` on 0.1.20261016), so scripts/ci.sh checks that the generated
-      # `.mbti` files are stable across two runs instead of matching one
-      # particular renderer.
+      # The installer only publishes `latest` and `nightly`: a release number
+      # such as 0.1.20261016 403s, which is what broke the CNB image build.
+      # scripts/install-moonbit.sh therefore installs `latest` and then checks
+      # the result against scripts/moon-version.sh, which is the build the
+      # checked-in `.mbti` was made with (`moon info` prints the builtin integer
+      # type as `Int` on 0.1.20261012 and as `Int32` on 0.1.20261016).
       - name: Install MoonBit
         shell: bash
         run: |
@@ -80,7 +80,7 @@ jobs:
             powershell -NoProfile -Command "Set-ExecutionPolicy RemoteSigned -Scope CurrentUser; irm https://cli.moonbitlang.com/install/powershell.ps1 | iex"
             echo "${USERPROFILE}/.moon/bin" >> "$GITHUB_PATH"
           else
-            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+            MOONBIT_CLI=https://cli.moonbitlang.com sh scripts/install-moonbit.sh
             echo "${HOME}/.moon/bin" >> "$GITHUB_PATH"
           fi
 

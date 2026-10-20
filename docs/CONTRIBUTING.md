@@ -11,8 +11,8 @@ nothing else — no Chroma server, no Docker. Install it with the official
 script for your system:
 
 ```bash
-# Linux & macOS
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+# Linux & macOS, from the repository root
+sh scripts/install-moonbit.sh
 export PATH="$HOME/.moon/bin:$PATH"
 ```
 
@@ -24,13 +24,13 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser; irm https://cli.moonbitlang
 Then check what you got and refresh the dependency index:
 
 ```bash
-moon version --all      # the module is developed against 0.1.20261012;
-                        # moonc must be >= 0.10.14
+moon version --all      # must match scripts/moon-version.sh
 moon update
 ```
 
-CI installs the toolchain the same way (`.github/workflows/ci.yml`); CNB bakes
-it into `.cnb/Dockerfile`.
+`scripts/install-moonbit.sh` installs the toolchain and then checks it against
+`scripts/moon-version.sh`; CI runs the same script (`.github/workflows/ci.yml`,
+and `.cnb/Dockerfile` for CNB).
 
 The module declares `preferred_target = "wasm"`, but `native` is the target CI
 uses for tests (the async transport needs a runtime that supports
@@ -186,11 +186,13 @@ second table.
   and review the `.mbti` diff. If the diff is empty, the change was not visible
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
-- **The toolchain is `latest`, and every job installs it the same way.** `moon
-  info` renders the same builtin integer type as `Int` on `0.1.20261012` and as
-  `Int32` on `0.1.20261016`; the installer only publishes `latest` and
-  `nightly`, so a release number in `.cnb/Dockerfile` or `ci.yml` 403s. Keep
-  your local `moon` on `latest` too, or `moon info` will disagree with CI.
+- **The toolchain build is pinned in `scripts/moon-version.sh`.** `moon info`
+  renders the same builtin integer type as `Int` on `0.1.20261012` and as
+  `Int32` on `0.1.20261016`. The installer only publishes `latest` and
+  `nightly`, so a release number passed to it 403s; `scripts/install-moonbit.sh`
+  installs `latest` and then fails when the build is not the pinned one. Install
+  through it rather than with a bare `curl | bash`, or `moon info` will disagree
+  with CI.
 - **Never hand-edit a `.mbti` to silence a diff.** CI does not compare the
   committed file against the runner's renderer for exactly that `Int`/`Int32`
   reason. It runs `moon info` twice and fails only when the second run moves the
