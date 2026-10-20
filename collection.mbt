@@ -5,8 +5,8 @@ pub(all) struct Collection {
   name : String
   metadata : Metadata
   configuration : Json
-  log_position : Int32
-  version : Int32
+  log_position : ClientInt
+  version : ClientInt
 } derive(Eq, Debug)
 
 ///|
@@ -48,7 +48,7 @@ fn configuration_of(json : Json) -> Json {
 }
 
 ///|
-fn with_default(value : Int32?, fallback : Int32) -> Int32 {
+fn with_default(value : ClientInt?, fallback : ClientInt) -> ClientInt {
   match value {
     Some(v) => v
     None => fallback
@@ -57,7 +57,7 @@ fn with_default(value : Int32?, fallback : Int32) -> Int32 {
 
 ///|
 /// Reads an optional integer field.
-fn optional_int(json : Json, key : String) -> Int32? {
+fn optional_int(json : Json, key : String) -> ClientInt? {
   match json {
     Json::Object(fields) =>
       match fields.get(key) {

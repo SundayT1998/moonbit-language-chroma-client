@@ -1,4 +1,19 @@
 ///|
+/// The integer this package uses for counts, limits, flags and status codes.
+///
+/// A type alias rather than `Int32` written out at each site: the name the
+/// compiler prints for the builtin integer type changed once already (the
+/// 2026-10-12 toolchain turned what `moon info` used to render as `Int` into
+/// `Int32`), and every generated `.mbti` line spelled that way made `moon
+/// info` disagree between toolchain versions — `scripts/ci.sh` then fails on a
+/// diff nobody wrote. Naming the type here keeps that decision in one place.
+///
+/// The alias is transparent, so `ClientInt` *is* the builtin integer type in
+/// every way that matters: literals, arithmetic, `Int32`/`Int` interop and the
+/// runtime representation are unchanged.
+pub type ClientInt = Int32
+
+///|
 /// Errors surfaced by the client.
 pub(all) suberror ChromaError {
   /// The request could not be produced or sent (bad URL, transport failure).
@@ -8,7 +23,7 @@ pub(all) suberror ChromaError {
   ///
   /// Prefer `Api` when the body is JSON: it carries the same information in
   /// parsed form. This variant stays for responses the client cannot parse.
-  Status(Int32, String)
+  Status(ClientInt, String)
   /// The server answered with a non-2xx status and a documented error body.
   Api(ApiError)
   /// The response body was not the JSON shape this client expects.
@@ -25,7 +40,7 @@ pub(all) suberror ChromaError {
 /// and `details` whatever extra structure the server attached.
 pub(all) struct ApiError {
   /// HTTP status code.
-  status : Int32
+  status : ClientInt
   /// The `error` field, e.g. `"NotFound"` or `"InternalError"`. Empty when
   /// the server omitted it.
   error_code : String
@@ -45,7 +60,7 @@ pub(all) struct ApiError {
 /// Both fields are optional in practice: a proxy or an older server may send
 /// only one, or neither, so nothing here is treated as a hard decode failure
 /// and the raw body is always preserved.
-pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
+pub fn ApiError::from_json(status : ClientInt, body : String) -> ApiError {
   let parsed = @json.parse(body.trim()) catch { _ => Json::null() }
   let fields = match parsed {
     Json::Object(fields) => Some(fields)
@@ -88,7 +103,7 @@ pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
 ///
 /// The body is probed for the Chroma error envelope; only when it carries
 /// neither `error` nor `message` does the error stay a raw `Status`.
-pub fn api_error(status : Int32, body : String) -> ChromaError {
+pub fn api_error(status : ClientInt, body : String) -> ChromaError {
   let parsed = ApiError::from_json(status, body)
   if parsed.error_code == "" && parsed.message == "" {
     ChromaError::Status(status, body)
@@ -143,7 +158,7 @@ impl Show for ApiError with fn output(self, logger) {
 ///
 /// `None` means the error never reached the server, so retrying it is the
 /// caller's decision rather than a given.
-pub fn ChromaError::status_code(self : ChromaError) -> Int32? {
+pub fn ChromaError::status_code(self : ChromaError) -> ClientInt? {
   match self {
     Status(code, _) => Some(code)
     Api(error) => Some(error.status)
@@ -159,7 +174,7 @@ pub fn ChromaError::status_code(self : ChromaError) -> Int32? {
 /// through it, and `RetryTransport` uses it to decide whether to re-send, so
 /// the error a caller inspects and the decision the transport takes cannot
 /// drift apart.
-pub fn is_retryable_status(code : Int32) -> Bool {
+pub fn is_retryable_status(code : ClientInt) -> Bool {
   code == 429 || (code >= 500 && code < 600)
 }
 
@@ -206,8 +221,8 @@ pub fn ChromaError::message(self : ChromaError) -> String {
 /// page. An earlier version of this client also required `offset < limit`,
 /// which rejected the very paging pattern chroma-go documents.
 pub fn validate_limit_offset(
-  limit : Int32?,
-  offset : Int32?,
+  limit : ClientInt?,
+  offset : ClientInt?,
 ) -> Unit raise ChromaError {
   match limit {
     Some(value) =>
@@ -229,8 +244,8 @@ pub fn validate_limit_offset(
 /// The `get` spelling of `validate_limit_offset`, kept as its own name so the
 /// call site reads as "this is paging a result set".
 pub fn validate_paging(
-  limit : Int32?,
-  offset : Int32?,
+  limit : ClientInt?,
+  offset : ClientInt?,
 ) -> Unit raise ChromaError {
   validate_limit_offset(limit, offset)
 }

@@ -141,9 +141,9 @@ test "a non-2xx response surfaces as an Api error" {
     @chroma-client.Response::json(500, "{\"error\":\"boom\"}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  let result = try_catch(() => ignore(client.list_collections()))
-  match result {
-    Err(Api(error)) => {
+  let error = try_catch(() => ignore(client.list_collections()))
+  match error {
+    Api(error) => {
       assert_eq(error.status, 500)
       assert_eq(error.error_code, "boom")
     }
@@ -157,8 +157,7 @@ test "invalid json bodies surface as a decode error" {
     @chroma-client.Response::json(200, "not json"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  let result = try_catch(() => ignore(client.list_collections()))
-  assert_true(result is Err(Decode(_)))
+  assert_true(try_catch(() => ignore(client.list_collections())) is Decode(_))
 }
 
 ///|
@@ -363,10 +362,9 @@ test "custom headers are merged into every request" {
 ///|
 test "transport failures surface as a transport error" {
   let client = @chroma-client.ChromaClient::new(FailingTransport::new())
-  let result = try_catch(() => ignore(client.list_collections()))
-  match result {
-    Err(Transport(message)) =>
-      assert_true(message.contains("connection refused"))
+  let error = try_catch(() => ignore(client.list_collections()))
+  match error {
+    Transport(message) => assert_true(message.contains("connection refused"))
     _ => fail("expected a Transport error")
   }
 }
@@ -397,15 +395,21 @@ impl Transport for FailingTransport with fn send(self, _) {
 }
 
 ///|
-/// Runs a raising thunk and reports the error as a `Result`.
+/// Runs a thunk and hands back whatever it raised.
+///
+/// The declared type is the error rather than `Result[Unit, ChromaError]`:
+/// a failable API spells failure as `raise`, and `Result` here would trip
+/// `result_error_return` under `moon check --deny-warn` (see `scripts/ci.sh`).
+/// Annotating the return type at the call site is what narrows the catch-all
+/// arm below, so the `catch` does not quietly swallow unrelated failures.
 fn try_catch(
   f : () -> Unit raise @chroma-client.ChromaError,
-) -> Result[Unit, @chroma-client.ChromaError] {
+) -> @chroma-client.ChromaError {
   try {
     f()
-    Ok(())
+    raise @chroma-client.ChromaError::Decode("the call was expected to fail")
   } catch {
-    error => Err(error)
+    error => error
   }
 }
 
@@ -735,8 +739,9 @@ test "get still rejects a negative offset" {
   let transport = @chroma-client.MemoryTransport::new()
   let client = @chroma-client.ChromaClient::new(transport)
   let filter = @chroma-client.Filter::new(offset=Some(-1))
-  let result = try_catch(() => ignore(client.get("c1", filter~)))
-  assert_true(result is Err(InvalidArgument(_)))
+  assert_true(
+    try_catch(() => ignore(client.get("c1", filter~))) is InvalidArgument(_),
+  )
   // nothing was sent
   assert_eq(transport.observed().length(), 0)
 }
@@ -758,18 +763,17 @@ test "get reports a missing ids field as a decode error" {
     @chroma-client.Response::json(200, "{\"documents\":[\"a\"]}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  let result = try_catch(() => ignore(client.get("c1")))
-  assert_true(result is Err(Decode(_)))
+  assert_true(try_catch(() => ignore(client.get("c1"))) is Decode(_))
 }
 
 ///|
 test "query rejects a non-positive n_results" {
   let transport = @chroma-client.MemoryTransport::new()
   let client = @chroma-client.ChromaClient::new(transport)
-  let result = try_catch(() => {
-    ignore(client.query_embeddings("c1", [[1.0]], n_results=0))
-  })
-  assert_true(result is Err(InvalidArgument(_)))
+  assert_true(
+    try_catch(() => ignore(client.query_embeddings("c1", [[1.0]], n_results=0)))
+    is InvalidArgument(_),
+  )
   assert_eq(transport.observed().length(), 0)
 }
 
@@ -801,10 +805,12 @@ test "add refuses a document-only batch instead of sending it" {
     @chroma-client.Response::json(200, "{}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  let result = try_catch(() => {
-    client.add("c1", [@chroma-client.Record::of_document("r1", "hello")])
-  })
-  assert_true(result is Err(InvalidArgument(_)))
+  assert_true(
+    try_catch(() => {
+      client.add("c1", [@chroma-client.Record::of_document("r1", "hello")])
+    })
+    is InvalidArgument(_),
+  )
   // Nothing was sent: the batch is rejected before a request is built.
   assert_true(transport.last_request() is None)
 }
@@ -850,10 +856,10 @@ test "update sends null for fields it does not change" {
 ///|
 test "collection tolerant of missing optional fields still requires id" {
   let json = @json.parse("{\"name\":\"n\"}")
-  let result = try_catch(() => {
-    ignore(@chroma-client.Collection::from_json(json))
-  })
-  assert_true(result is Err(Decode(_)))
+  assert_true(
+    try_catch(() => ignore(@chroma-client.Collection::from_json(json)))
+    is Decode(_),
+  )
 }
 
 ///|
@@ -968,7 +974,7 @@ test "delete forwards a limit only with a where clause" {
   // `where` / `where_document`.
   let bad = @chroma-client.Filter::new(ids=["r1"], limit=Some(3))
   assert_true(
-    try_catch(() => client.delete("c1", filter=bad)) is Err(InvalidArgument(_)),
+    try_catch(() => client.delete("c1", filter=bad)) is InvalidArgument(_),
   )
   // A non-positive limit is refused too.
   let zero = @chroma-client.Filter::new(
@@ -976,7 +982,7 @@ test "delete forwards a limit only with a where clause" {
     limit=Some(0),
   )
   assert_true(
-    try_catch(() => client.delete("c1", filter=zero)) is Err(InvalidArgument(_)),
+    try_catch(() => client.delete("c1", filter=zero)) is InvalidArgument(_),
   )
 }
 
@@ -1107,9 +1113,9 @@ test "create_database surfaces a 409 from an existing database" {
     ),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  let result = try_catch(() => client.create_database())
-  match result {
-    Err(Api(error)) => {
+  let error = try_catch(() => client.create_database())
+  match error {
+    Api(error) => {
       assert_eq(error.status, 409)
       assert_eq(error.message, "exists")
     }

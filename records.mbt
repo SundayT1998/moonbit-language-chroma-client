@@ -130,8 +130,8 @@ pub(all) struct Filter {
   where_clause : Json?
   where_document_clause : Json?
   ids : Array[String]
-  limit : Int32?
-  offset : Int32?
+  limit : ClientInt?
+  offset : ClientInt?
 } derive(Eq, Debug)
 
 ///|
@@ -140,8 +140,8 @@ pub fn Filter::new(
   where_clause~ : Json? = None,
   where_document_clause~ : Json? = None,
   ids~ : Array[String] = [],
-  limit~ : Int32? = None,
-  offset~ : Int32? = None,
+  limit~ : ClientInt? = None,
+  offset~ : ClientInt? = None,
 ) -> Filter {
   { where_clause, where_document_clause, ids, limit, offset, }
 }
@@ -183,7 +183,7 @@ pub fn Filter::with_metadata(
 
 ///|
 /// Adds a limit to the filter.
-pub fn Filter::with_limit(self : Filter, limit : Int32) -> Filter {
+pub fn Filter::with_limit(self : Filter, limit : ClientInt) -> Filter {
   { ..self, limit: Some(limit), }
 }
 

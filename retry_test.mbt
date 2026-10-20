@@ -7,7 +7,7 @@ test "a policy that is not enabled retries nothing" {
   let transport = @chroma-client.RetryTransport::new(inner)
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
   // exactly one request went out
   assert_eq(inner.observed().length(), 1)
 }
@@ -63,7 +63,7 @@ test "a policy gives up after max_attempts and returns the last error" {
   )
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
   assert_eq(inner.observed().length(), 2)
 }
 
@@ -78,7 +78,7 @@ test "a policy does not re-send deterministic client errors" {
   )
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
   assert_eq(inner.observed().length(), 1)
 }
 
@@ -167,9 +167,10 @@ test "an inner transport's parsed error is not flattened into Transport" {
     policy=@chroma-client.RetryPolicy::new(enabled=true),
   )
   let client = @chroma-client.ChromaClient::new(transport)
-  let result = try_catch(() => ignore(client.get_collection("notes")))
   // get_collection turns a 404 into None, so nothing is raised here
-  assert_true(result is Ok(_))
+  ignore(client.get_collection("notes")) catch {
+    error => fail("the 404 should have become None, got " + error.to_string())
+  }
 
   let missing = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(
@@ -184,7 +185,7 @@ test "an inner transport's parsed error is not flattened into Transport" {
   )
   let result = try_catch(() => ignore(client.get_collection("notes")))
   match result {
-    Err(Api(error)) => {
+    Api(error) => {
       assert_eq(error.status, 409)
       assert_eq(error.message, "exists")
     }
@@ -261,7 +262,7 @@ test "a disabled policy sends exactly one request" {
     ),
   )
   let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
   assert_eq(inner.observed().length(), 1)
 }
 
@@ -319,7 +320,7 @@ test "the transport and is_retryable agree on what is worth re-sending" {
       policy=@chroma-client.RetryPolicy::new(enabled=true),
     ),
   )
-  let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(error) && !error.is_retryable())
+  let error = try_catch(() => ignore(client.count_collections()))
+  assert_true(!error.is_retryable())
   assert_eq(inner.observed().length(), 1)
 }

@@ -33,7 +33,7 @@ pub(all) struct Request {
 ///|
 /// The response a transport produces.
 pub(all) struct Response {
-  status : Int32
+  status : ClientInt
   headers : Map[String, String]
   body : String
 } derive(Eq, Debug)
@@ -54,7 +54,7 @@ pub(open) trait Transport {
 pub(all) struct MemoryTransport {
   responses : Array[Response]
   observed : Array[Request]
-  cursor : Ref[Int32]
+  cursor : Ref[ClientInt]
 } derive(Debug)
 
 ///|
@@ -96,7 +96,7 @@ pub fn MemoryTransport::last_request(self : MemoryTransport) -> Request? {
 ///|
 /// Convenience constructor for a scripted JSON response.
 pub fn Response::json(
-  status : Int32,
+  status : ClientInt,
   body : String,
   headers~ : Map[String, String] = { "content-type": "application/json" },
 ) -> Response {

@@ -121,7 +121,7 @@ test "get_collection reports a non-404 failure instead of swallowing it" {
   ])
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.get_collection("notes")))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
 }
 
 ///|
@@ -134,7 +134,7 @@ test "error bodies reach the caller intact on every endpoint" {
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.query_embeddings("c1", [[1.0]])))
   match result {
-    Err(Api(error)) => {
+    Api(error) => {
       assert_eq(error.status, 422)
       assert_eq(error.error_code, "UnprocessableEntity")
       assert_eq(error.message, "bad embedding")
