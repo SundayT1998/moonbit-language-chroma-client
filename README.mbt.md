@@ -311,11 +311,13 @@ let timed_client = ChromaClient::new(
 )
 ```
 
-`Config::timeout_ms` is stamped on every request by the client itself, so the
-value reaches the transport whether or not you wrap anything. To change it
-after construction, `Config::with_timeout_ms` returns a copy; to build a
-transport straight from a config, `AsyncHttpTransport::from_config(config)`
-returns a `TimeoutAsyncTransport` wrapping it.
+`Config::timeout_ms` is stamped on every request by the client itself, as
+`x-chroma-timeout-ms`, so the value reaches the transport whether or not you
+wrap anything — a transport that ignores the header just has no deadline. To
+change it after construction, `Config::with_timeout_ms(ms)` returns a copy
+with a different deadline (`<= 0` turns it off); to build a transport straight
+from a config, `AsyncHttpTransport::from_config(config)` returns a
+`TimeoutAsyncTransport` wrapping it.
 
 `TimeoutTransport` is the synchronous counterpart — it wraps `Transport`, so it
 composes with `MemoryTransport` or your own stack. **It does not fit
@@ -358,8 +360,36 @@ fn count_and_preview(
 
 `peek` is a `get` with one page and no filter: it posts to `POST /get` with
 `limit` and `include` and nothing else, so it cannot take a `where` clause —
-use `get_async(collection_id, filter=...)` for that. The limit is clamped to
-`PEEK_LIMIT` (100) so a preview can never turn into a full scan.
+use `get_async(collection_id, filter=...)` for that. `limit` defaults to `10`
+and is clamped to `PEEK_LIMIT` (`1..=100`) so a preview can never turn into a
+full scan. `include_fields` defaults to `Include::default()` — the query
+default, documents + metadata + distances — not `Include::get_default()`;
+`peek` is a page of a result set, not a ranked search, so pass
+`include_fields=Include::get_default()` when you do not want distances.
+
+## Renaming and re-tagging a collection
+
+`modify_collection` updates the name, the metadata, or both:
+
+```moonbit nocheck
+///|
+fn rename_collection(
+  client : ChromaClient[MemoryTransport],
+) -> Unit raise ChromaError {
+  client.modify_collection(
+    "notes",
+    new_name=Some("notes-v2"),
+    metadata=Some([("topic", MString("docs"))]),
+  )
+}
+```
+
+The signature is `modify_collection(name, new_name~ : String? = None, metadata~
+: Metadata? = None)`. A field left as `None` is left alone — `Some([])` is how
+metadata is cleared — and `name` may be the collection's name or its id; a
+name is looked up first, because the server's `PUT /collections/{id}` accepts
+only an id (`400 Collection ID is not a valid UUIDv4` otherwise). The async
+twins are `modify_collection_async` and `get_collection_async`.
 
 ## Pagination
 
@@ -598,10 +628,10 @@ sh scripts/ci.sh fmt check     # just formatting and type-checking
 sh scripts/ci.sh test coverage # just tests and coverage
 ```
 
-The live suite (`chroma_wbtest.mbt`) runs against a real Chroma server and is
-what caught the protocol bugs the unit tests could not: scripted responses only
-prove the client agrees with itself. It shares the root package with the
-client, and the transport it drives
+The live suite (`chroma_wbtest.mbt`, the white-box tests) runs against a real
+Chroma server and is what caught the protocol bugs the unit tests could not:
+scripted responses only prove the client agrees with itself. It shares the root
+package with the client, and the transport it drives
 (`AsyncHttpTransport`, backed by `moonbitlang/async/http`) is exported by the
 library, so the code under test is exactly what an application runs.
 Those tests skip when `CHROMA_ENDPOINT` is unset, so `scripts/ci.sh` stays
@@ -618,10 +648,18 @@ CHROMA_ENDPOINT=http://localhost:8000 \
   moon test --target native -p SundayT1998/chroma-client
 ```
 
-Both CI platforms run them: CNB starts the container through the `docker`
-service in `.cnb.yml`, and GitHub Actions uses a `services:` container on
-`ubuntu-latest` only, since the service container does not exist on macOS or
-Windows.
+Both CI platforms run them the same way: through `scripts/integration.sh`,
+which starts the container itself, waits for `/api/v2/heartbeat`, exports
+`CHROMA_ENDPOINT`, runs the suite and removes the container again. CNB reaches
+`integration.sh` from the `push-integration` / `pull-request-integration` jobs
+in `.cnb.yml` — the `services: [docker]` there is only a Docker daemon
+(dind) for the script to talk to, not a Chroma container — and GitHub Actions
+reaches it from the `integration` job in `.github/workflows/ci.yml`, on
+`ubuntu-latest` only, because macOS and Windows runners cannot start a Linux
+container. Neither path declares Chroma as a `services:` sidecar: that setup
+was dropped because GitHub reports "Service container chroma failed" without
+the server's own logs, and a moving `latest` tag can invalidate the image's
+health check.
 
 Set `CHROMA_TEST_RUN_ID` when several jobs share one server: each run
 namespaces its collection names with it, so parallel runs cannot collide.

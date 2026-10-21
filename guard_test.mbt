@@ -5,8 +5,8 @@
 ///
 /// A blackbox test in the main package's directory: it reaches the client
 /// through `@chroma-client.*`, and goes through `try_catch` (declared in
-/// `client_test.mbt`) so the raised error comes back as a `Result` the test
-/// can match on instead of `is Err(...)`.
+/// `client_test.mbt`) so the raised error comes back as a value the test can
+/// `match` on instead of an `is Err(...)` pattern.
 
 ///|
 test "add refuses a batch that names the same id twice" {
@@ -22,14 +22,13 @@ test "add refuses a batch that names the same id twice" {
     )
   })
   match result {
-    Ok(_) => fail("expected an InvalidArgument error")
-    Err(InvalidArgument(message)) => {
+    InvalidArgument(message) => {
       assert_true(message.contains("r1"))
       // both positions are named, so the caller can see the collision
       assert_true(message.contains("index 0"))
       assert_true(message.contains("index 2"))
     }
-    Err(other) => ignore(other)
+    other => ignore(other)
   }
   assert_eq(transport.observed().length(), 0)
 }
@@ -58,14 +57,13 @@ test "add refuses a batch whose vectors have different widths" {
     )
   })
   match result {
-    Ok(_) => fail("expected an InvalidArgument error")
-    Err(InvalidArgument(message)) => {
+    InvalidArgument(message) => {
       assert_true(message.contains("r2"))
       assert_true(message.contains("r1"))
       assert_true(message.contains("2-dimensional embedding"))
       assert_true(message.contains("has 3;"))
     }
-    Err(other) => ignore(other)
+    other => ignore(other)
   }
   assert_eq(transport.observed().length(), 0)
 }
@@ -89,9 +87,8 @@ test "update checks vector width too, and allows a missing one" {
     )
   })
   match result {
-    Ok(_) => fail("expected an InvalidArgument error")
-    Err(InvalidArgument(_)) => ()
-    Err(other) => ignore(other)
+    InvalidArgument(_) => ()
+    other => ignore(other)
   }
 }
 
@@ -159,9 +156,8 @@ test "a chunk that fails stops the sequence and reports what landed" {
     )
   })
   match result {
-    Ok(_) => fail("expected the failing chunk to surface as an Api error")
-    Err(Api(_)) => ()
-    Err(other) => ignore(other)
+    Api(_) => ()
+    other => ignore(other)
   }
   // two requests: the one that worked and the one that failed
   assert_eq(transport.observed().length(), 2)

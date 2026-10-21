@@ -29,11 +29,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
-      # Same install as .github/workflows/ci.yml: the official script from
-      # https://www.moonbitlang.com/download/.
+      # Same install as .github/workflows/ci.yml, which checks the result
+      # against the build pinned in scripts/moon-version.sh so the agent and CI
+      # see the same toolchain.
       - name: Set up MoonBit
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          MOONBIT_CLI=https://cli.moonbitlang.com sh scripts/install-moonbit.sh
           echo "${HOME}/.moon/bin" >> "$GITHUB_PATH"
 
       - name: Update MoonBit dependencies

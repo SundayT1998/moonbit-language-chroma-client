@@ -2,13 +2,16 @@
 /// The code blocks in `README.mbt.md`, compiled.
 ///
 /// Every published example lives here too, so `moon check` fails when the
-/// README drifts from the API. Some names are renamed to avoid clashing with
-/// each other (`authed_client`, `timed_client`, ...); the calls themselves are
-/// the ones the README shows.
+/// README drifts from the API. The code is the README's own text, copied
+/// verbatim and namespace-qualified: the fence says `ChromaClient`, this file
+/// says `@chroma-client.ChromaClient`. Nothing is renamed and nothing is
+/// dropped, so a block that stops compiling is a README bug rather than a
+/// drift between two versions of the same example.
 ///
 /// The functions are never called: this file is a type check, not a test of a
-/// running server, so every item is prefixed with `_` ... except the ones the
-/// test attribute below keeps alive.
+/// running server. The README's `quick_start` keeps the `_readme_` prefix
+/// because the block declares its own `client`, and this file's other blocks
+/// declare a `client` parameter of their own.
 
 ///|
 async fn _readme_quick_start() -> Unit raise @chroma-client.ChromaError {
@@ -38,7 +41,7 @@ async fn _readme_quick_start() -> Unit raise @chroma-client.ChromaError {
 }
 
 ///|
-async fn _readme_query_with_everything(
+async fn query_with_everything(
   client : @chroma-client.ChromaClient[@chroma-client.AsyncHttpTransport],
   collection_id : String,
 ) -> Unit raise @chroma-client.ChromaError {
@@ -53,7 +56,7 @@ async fn _readme_query_with_everything(
 }
 
 ///|
-async fn _readme_filtered_get(
+async fn filtered_get(
   client : @chroma-client.ChromaClient[@chroma-client.AsyncHttpTransport],
   collection_id : String,
 ) -> Unit raise @chroma-client.ChromaError {
@@ -64,24 +67,22 @@ async fn _readme_filtered_get(
 }
 
 ///|
-let _readme_greeting : @chroma-client.MetadataValue = @chroma-client.MString(
-  "hello",
-)
+let greeting : @chroma-client.MetadataValue = @chroma-client.MString("hello")
 
 ///|
-let _readme_answer : @chroma-client.MetadataValue = @chroma-client.MInt(42)
+let answer : @chroma-client.MetadataValue = @chroma-client.MInt(42)
 
 ///|
-let _readme_ratio : @chroma-client.MetadataValue = @chroma-client.MFloat(0.5)
+let ratio : @chroma-client.MetadataValue = @chroma-client.MFloat(0.5)
 
 ///|
-let _readme_pinned : @chroma-client.MetadataValue = @chroma-client.MBool(true)
+let pinned : @chroma-client.MetadataValue = @chroma-client.MBool(true)
 
 ///|
-let _readme_nothing : @chroma-client.MetadataValue = @chroma-client.MNull
+let nothing : @chroma-client.MetadataValue = @chroma-client.MNull
 
 ///|
-let _readme_authed_client : @chroma-client.ChromaClient[
+let authed_client : @chroma-client.ChromaClient[
   @chroma-client.AsyncHttpTransport,
 ] = @chroma-client.ChromaClient::new(
   @chroma-client.AsyncHttpTransport::new(),
@@ -91,7 +92,7 @@ let _readme_authed_client : @chroma-client.ChromaClient[
 )
 
 ///|
-let _readme_timed_client : @chroma-client.ChromaClient[
+let timed_client : @chroma-client.ChromaClient[
   @chroma-client.AsyncHttpTransport,
 ] = @chroma-client.ChromaClient::new(
   @chroma-client.AsyncHttpTransport::new(),
@@ -102,7 +103,7 @@ let _readme_timed_client : @chroma-client.ChromaClient[
 )
 
 ///|
-let _readme_timed_sync_client : @chroma-client.ChromaClient[
+let timed_sync_client : @chroma-client.ChromaClient[
   @chroma-client.TimeoutTransport[@chroma-client.MemoryTransport],
 ] = @chroma-client.ChromaClient::new(
   @chroma-client.TimeoutTransport::new(
@@ -112,7 +113,7 @@ let _readme_timed_sync_client : @chroma-client.ChromaClient[
 )
 
 ///|
-let _readme_timed_async_client : @chroma-client.ChromaClient[
+let timed_async_client : @chroma-client.ChromaClient[
   @chroma-client.TimeoutAsyncTransport[@chroma-client.AsyncHttpTransport],
 ] = @chroma-client.ChromaClient::new(
   @chroma-client.TimeoutAsyncTransport::new(
@@ -122,7 +123,7 @@ let _readme_timed_async_client : @chroma-client.ChromaClient[
 )
 
 ///|
-fn _readme_count_and_preview(
+fn count_and_preview(
   client : @chroma-client.ChromaClient[@chroma-client.MemoryTransport],
   collection_id : String,
 ) -> Unit raise @chroma-client.ChromaError {
@@ -134,7 +135,18 @@ fn _readme_count_and_preview(
 }
 
 ///|
-async fn _readme_page(
+fn rename_collection(
+  client : @chroma-client.ChromaClient[@chroma-client.MemoryTransport],
+) -> Unit raise @chroma-client.ChromaError {
+  client.modify_collection(
+    "notes",
+    new_name=Some("notes-v2"),
+    metadata=Some([("topic", @chroma-client.MString("docs"))]),
+  )
+}
+
+///|
+async fn page(
   client : @chroma-client.ChromaClient[@chroma-client.AsyncHttpTransport],
   collection_id : String,
 ) -> Unit raise @chroma-client.ChromaError {
@@ -148,24 +160,24 @@ async fn _readme_page(
 }
 
 ///|
-let _readme_with_text : @chroma-client.Record = @chroma-client.Record::of_embedding(
+let with_text : @chroma-client.Record = @chroma-client.Record::of_embedding(
   "r1",
   [1.0, 0.0],
 ).with_document("hello")
 
 ///|
-let _readme_with_vector : @chroma-client.Record = @chroma-client.Record::of_document(
+let with_vector : @chroma-client.Record = @chroma-client.Record::of_document(
   "r2", "world",
 ).with_embedding([0.0, 1.0])
 
 ///|
-let _readme_with_metadata : @chroma-client.Record = @chroma-client.Record::of_embedding(
+let with_metadata : @chroma-client.Record = @chroma-client.Record::of_embedding(
   "r3",
   [1.0, 1.0],
 ).with_metadata([("source", @chroma-client.MString("handbook"))])
 
 ///|
-fn _readme_report(
+fn report(
   result : Result[@chroma-client.QueryResult, @chroma-client.ChromaError],
 ) -> Unit {
   match result {
@@ -184,7 +196,7 @@ fn _readme_report(
 }
 
 ///|
-let _readme_retrying_client : @chroma-client.ChromaClient[
+let retrying_client : @chroma-client.ChromaClient[
   @chroma-client.RetryTransport[@chroma-client.AsyncHttpTransport],
 ] = @chroma-client.ChromaClient::new(
   @chroma-client.RetryTransport::new(
@@ -200,7 +212,7 @@ let _readme_retrying_client : @chroma-client.ChromaClient[
 )
 
 ///|
-fn _readme_retry_with_logging(
+fn retry_with_logging(
   transport : @chroma-client.MemoryTransport,
 ) -> @chroma-client.RetryTransport[@chroma-client.MemoryTransport] {
   @chroma-client.RetryTransport::new(
@@ -219,10 +231,36 @@ fn _readme_retry_with_logging(
 }
 
 ///|
-/// Keeps the examples above from being dead code: the point is that they
-/// compile, and an unused `let` would collapse at compile time anyway.
+/// Touches every README item once.
+///
+/// The examples exist to be compiled, and `moon check --deny-warn` is what
+/// makes that a gate: an unused function or `let` is a warning, so the test
+/// below references each of them and the CI check stays meaningful. It runs
+/// no request and starts no server.
 test "readme examples are covered by a test attribute" {
-  assert_eq(@chroma-client.MetadataValue::MInt(42), _readme_answer)
+  assert_eq(@chroma-client.MetadataValue::MInt(42), answer)
+  assert_eq(greeting, @chroma-client.MString("hello"))
+  assert_eq(ratio, @chroma-client.MFloat(0.5))
+  assert_eq(pinned, @chroma-client.MBool(true))
+  assert_eq(nothing, @chroma-client.MNull)
+  // The blocks whose value is the request they build: referencing the
+  // function is what keeps them from being reported as dead code.
+  let _ = _readme_quick_start
+  let _ = query_with_everything
+  let _ = filtered_get
+  let _ = count_and_preview
+  let _ = page
+  let _ = report
+  let _ = retry_with_logging
+  let _ = rename_collection
+  let _ = authed_client
+  let _ = timed_client
+  let _ = timed_sync_client
+  let _ = timed_async_client
+  let _ = retrying_client
+  let _ = with_text
+  let _ = with_vector
+  let _ = with_metadata
 }
 
 ///|

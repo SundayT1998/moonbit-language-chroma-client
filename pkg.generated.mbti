@@ -29,6 +29,8 @@ pub fn encode_path_segment(String) -> String
 
 pub fn encode_query_component(String) -> String
 
+pub fn is_retryable_status(Int32) -> Bool
+
 pub fn join_url(String, String) -> String
 
 pub fn metadata_from_json(Json) -> Array[(String, MetadataValue)]

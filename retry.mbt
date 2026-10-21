@@ -164,10 +164,13 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
 }
 
 ///|
-/// Whether a response is worth re-sending: the server was reachable but
-/// asked the client to come back (429), or failed on its side (5xx).
+/// Whether a response is worth re-sending.
+///
+/// The rule lives in `is_retryable_status`, the same one `ChromaError`'s
+/// `is_retryable` uses: a caller that inspects the error and the transport
+/// that produced it must not disagree about what "worth retrying" means.
 fn is_transient(response : Response) -> Bool {
-  response.status == 429 || (response.status >= 500 && response.status < 600)
+  is_retryable_status(response.status)
 }
 
 ///|

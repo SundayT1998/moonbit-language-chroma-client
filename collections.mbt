@@ -111,9 +111,11 @@ pub fn[T : Transport] ChromaClient::delete_collection(
 ///|
 /// Updates a collection's name and/or metadata.
 ///
-/// `new_name` of `None` keeps the current name. `name` may be the collection's
-/// name or its id; a name is looked up first, because the server's `PUT`
-/// endpoint only accepts an id.
+/// `new_name` of `None` keeps the current name, and `metadata` of `None`
+/// keeps the current metadata; `Some([])` is how a caller clears it. `name`
+/// may be the collection's name or its id; a name is looked up first, because
+/// the server's `PUT` endpoint only accepts an id (see
+/// `resolve_collection_id`).
 pub fn[T : Transport] ChromaClient::modify_collection(
   self : ChromaClient[T],
   name : String,
@@ -206,8 +208,15 @@ pub fn[T : Transport] ChromaClient::count(
 ///|
 /// Returns a small sample of the records in a collection.
 ///
-/// `limit` is capped at `peek_limit` so a stray large value cannot turn a
-/// preview into a full scan of the collection.
+/// `limit` defaults to 10 and is clamped to `PEEK_LIMIT` (1..=100) on the way
+/// out, so a stray large value cannot turn a preview into a full scan of the
+/// collection. `include_fields` defaults to `Include::default()`, the query
+/// default (documents, metadata, distances) — `get` uses
+/// `Include::get_default()` instead, because a get has nothing to rank.
+///
+/// It is a `get` with one page and no filter: `POST /get` gets a `limit` and
+/// an `include`, nothing else, so there is no `where` clause to pass. Use
+/// `get(collection_id, filter~)` when the sample has to be filtered.
 pub fn[T : Transport] ChromaClient::peek(
   self : ChromaClient[T],
   collection_id : String,
