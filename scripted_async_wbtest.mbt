@@ -672,14 +672,24 @@ async test "add_async refuses a repeated id and a width mismatch" {
       Record::of_embedding("r1", [2.0]),
     ])
   })
-  assert_true(duplicate is Err(InvalidArgument(_)))
+  match duplicate {
+    Ok(_) => fail("expected the duplicate id to be refused")
+    Err(InvalidArgument(_)) => ()
+    Err(other) =>
+      fail("expected an InvalidArgument error, got " + other.to_string())
+  }
   let width = try_async(() => {
     client.add_async("c1", [
       Record::of_embedding("r1", [1.0, 2.0]),
       Record::of_embedding("r2", [1.0]),
     ])
   })
-  assert_true(width is Err(InvalidArgument(_)))
+  match width {
+    Ok(_) => fail("expected the width mismatch to be refused")
+    Err(InvalidArgument(_)) => ()
+    Err(other) =>
+      fail("expected an InvalidArgument error, got " + other.to_string())
+  }
   assert_eq(transport.observed().length(), 0)
 }
 

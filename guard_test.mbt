@@ -15,13 +15,15 @@ test "add refuses a batch that names the same id twice" {
     ])
   })
   match result {
+    Ok(_) => fail("expected an InvalidArgument error")
     Err(InvalidArgument(message)) => {
       assert_true(message.contains("r1"))
       // both positions are named, so the caller can see the collision
       assert_true(message.contains("index 0"))
       assert_true(message.contains("index 2"))
     }
-    _ => fail("expected an InvalidArgument error")
+    Err(other) =>
+      fail("expected an InvalidArgument error, got " + other.to_string())
   }
   assert_eq(transport.observed().length(), 0)
 }
@@ -48,13 +50,15 @@ test "add refuses a batch whose vectors have different widths" {
     ])
   })
   match result {
+    Ok(_) => fail("expected an InvalidArgument error")
     Err(InvalidArgument(message)) => {
       assert_true(message.contains("r2"))
       assert_true(message.contains("r1"))
       assert_true(message.contains("2-dimensional embedding"))
       assert_true(message.contains("has 3;"))
     }
-    _ => fail("expected an InvalidArgument error")
+    Err(other) =>
+      fail("expected an InvalidArgument error, got " + other.to_string())
   }
   assert_eq(transport.observed().length(), 0)
 }
@@ -75,7 +79,12 @@ test "update checks vector width too, and allows a missing one" {
       @chroma-client.Record::of_embedding("r2", [1.0]),
     ])
   })
-  assert_true(result is Err(InvalidArgument(_)))
+  match result {
+    Ok(_) => fail("expected an InvalidArgument error")
+    Err(InvalidArgument(_)) => ()
+    Err(other) =>
+      fail("expected an InvalidArgument error, got " + other.to_string())
+  }
 }
 
 ///|
@@ -139,7 +148,11 @@ test "a chunk that fails stops the sequence and reports what landed" {
       progress.push((sent, total))
     })
   })
-  assert_true(result is Err(Api(_)))
+  match result {
+    Ok(_) => fail("expected the failing chunk to surface as an Api error")
+    Err(Api(_)) => ()
+    Err(other) => fail("expected an Api error, got " + other.to_string())
+  }
   // two requests: the one that worked and the one that failed
   assert_eq(transport.observed().length(), 2)
   assert_eq(progress, [(2, 6)])
