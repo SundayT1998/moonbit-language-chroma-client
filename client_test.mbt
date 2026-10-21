@@ -398,6 +398,12 @@ impl Transport for FailingTransport with fn send(self, _) {
 
 ///|
 /// Runs a raising thunk and reports the error as a `Result`.
+///
+/// Returning `Result` here is the point: the tests `match` on the error to
+/// assert on its variant, which a `raise` signature cannot express. That is
+/// exactly the case `result_error_return` wants to keep, so the warning is
+/// switched off for this one helper rather than for the whole package.
+#warnings("-result_error_return")
 fn try_catch(
   f : () -> Unit raise @chroma-client.ChromaError,
 ) -> Result[Unit, @chroma-client.ChromaError] {

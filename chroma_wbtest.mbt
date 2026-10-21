@@ -509,6 +509,10 @@ async test "an error status carries the server's message" {
 
 ///|
 /// Runs a raising async thunk and reports the error as a `Result`.
+///
+/// Same rationale as `try_catch` in `client_test.mbt`: the tests match on the
+/// error variant, so the `Result` is the API they need.
+#warnings("-result_error_return")
 async fn try_async(
   f : async () -> Unit raise ChromaError,
 ) -> Result[Unit, ChromaError] {
