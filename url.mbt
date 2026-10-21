@@ -52,14 +52,34 @@ pub fn append_query(url : String, params : Array[(String, String)]) -> String {
 }
 
 ///|
+/// Whether `c` is in RFC 3986's `unreserved` set, i.e. may appear literally
+/// in a percent-encoded component.
+///
+/// Spelled with comparisons rather than a `match` on `'a'..<='z'`: the
+/// `moon coverage analyze` step of CI parses this file with a parser that
+/// rejects character range patterns, and the ranges are not worth failing
+/// the build over.
+fn is_unreserved(c : Char) -> Bool {
+  let code = c.to_int()
+  (code >= 0x61 && code <= 0x7A) ||
+  (code >= 0x41 && code <= 0x5A) ||
+  (code >= 0x30 && code <= 0x39) ||
+  code == 0x2D ||
+  code == 0x5F ||
+  code == 0x2E ||
+  code == 0x7E
+}
+
+///|
 fn percent_encode(value : String, space_as_plus~ : Bool) -> String {
   let out = StringBuilder()
   for c in value {
-    match c {
-      'a'..<='z' | 'A'..<='Z' | '0'..<='9' | '-' | '_' | '.' | '~' =>
-        out.write_char(c)
-      ' ' if space_as_plus => out.write_char('+')
-      _ => write_percent_encoded(out, c)
+    if is_unreserved(c) {
+      out.write_char(c)
+    } else if c == ' ' && space_as_plus {
+      out.write_char('+')
+    } else {
+      write_percent_encoded(out, c)
     }
   }
   out.to_string()

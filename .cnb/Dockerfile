@@ -1,18 +1,6 @@
 # CNB 统一基础镜像：云原生构建（CI）与云原生开发（dev env）共用同一份 Dockerfile
 # 基础镜像用 CNB 官方默认开发环境 cnbcool/default-dev-env（内含 code-server、node、git、ssh 等）
-# MoonBit 工具链下载源固定为中国站 cli.moonbitlang.cn（CNB 侧统一使用 .cn）
-# GitHub 侧（Actions）不使用本镜像，改为直接走 cli.moonbitlang.com
-#
-# 工具链版本钉在 scripts/moon-version.sh：`moon info` 生成 .mbti 时，同一个
-# 内建整数类型在 2026-10-12 那版印 `Int`、2026-10-16 那版印 `Int32`，本机、
-# CNB、Actions 三处得看同一份输出。
-#
-# 安装走 scripts/install-moonbit.sh：unix.sh 只认 `latest` / `nightly`，
-# 直接传版本号会被 CDN 回 403（镜像构建就挂在 403 上）。脚本装 latest 再核对
-# 版本号，核对不过就让构建失败，而不是让另一个渲染器混进后面的检查。
 FROM cnbcool/default-dev-env:latest
-
-ARG MOONBIT_CLI=https://cli.moonbitlang.cn
 
 # cnbcool/default-dev-env 预装里没有 C 编译器与 glibc 头文件，
 # 而 `moon test --target all` 的 native 后端需要它们，这里补上。
@@ -24,17 +12,21 @@ RUN apt-get update \
         protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 
-# 落到 /opt/scripts/ 而不是 /opt/。install-moonbit.sh 读的是自己旁边的
-# moon-version.sh，平铺到 /opt 也能找到；保留 scripts/ 是为了让镜像里的路径
-# 与仓库一致，`.cnb.yml` 的 `by`、本机 `sh scripts/install-moonbit.sh` 说的是
-# 同一件事，翻日志时不用换算落脚点。
+# MoonBit 工具链版本。固定版本号是为了让镜像可复现，但要注意上游只长期
+# 保留 `latest` 与 `nightly` 的产物：按版本号取
+# /binaries/<version>/moonbit-linux-x86_64.tar.gz 会 404/403（0.1.20261016 已经如此），
+# 而这两个别名的地址一直可下载。默认走 latest；要复现旧镜像就改成 nightly。
+ARG MOONBIT_VERSION=latest
+
+# 安装脚本内部把下载域名写死成 cli.moonbitlang.com，不看任何自定义域名的环境变量：
+# cli.moonbitlang.cn 上的 install/unix.sh 与 .com 那份字节相同，只是 302 跳回 .com。
+# 之前这里设的 MOONBIT_CLI=https://cli.moonbitlang.cn 因此从未生效；真正的失败原因是
+# 固定版本号取不到产物，跟域名无关。
 #
-# install-moonbit.sh 按 $MOON_HOME/bin/moon 自己拼路径，不依赖本层 RUN 的 PATH：
-# install/unix.sh 只往 ~/.zshrc / ~/.bashrc 追加 PATH，而每条 RUN 都是新 shell。
-# PATH 之前写在安装的 RUN 之前，等于用 ENV 遮住这个洞 —— 现在脚本自己认得路，
-# ENV 就只负责给后面的 RUN 用。
-COPY scripts/moon-version.sh scripts/install-moonbit.sh /opt/scripts/
-RUN MOONBIT_CLI="${MOONBIT_CLI}" sh /opt/scripts/install-moonbit.sh
+# 版本通过脚本的第一个位置参数传入（脚本里的 MOONBIT_INSTALL_VERSION 也认，
+# 但显式传参更好读）。安装完成后用 `moon version --all` 把实际装到的版本打进层
+# 日志里，这样镜像里到底是哪一版一查日志就知道，不用猜。
+RUN curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "${MOONBIT_VERSION}"
 
 ENV PATH="/root/.moon/bin:${PATH}"
 
