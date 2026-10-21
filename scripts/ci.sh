@@ -59,22 +59,23 @@ fi
 
 if has_step info; then
   log "moon info"
+  # Snapshot the generated interface, run `moon info`, and keep only what the
+  # run itself moved.
+  #
+  # Not `git status` over the whole worktree: uncommitted edits are normal in
+  # a local run, an editor buffer does not make a `.mbti` stale, and reporting
+  # them as stale sends the reader hunting in the wrong file. Comparing the
+  # file before and after isolates the one thing this step cares about, and
+  # `moon fmt` already owns formatting.
+  cp pkg.generated.mbti .mbti-before.txt
   moon info
-  # `moon info` regenerates the .mbti interfaces; a non-empty diff means the
-  # committed ones are stale. Only tracked files are compared, so build output
-  # (e.g. cobertura.xml) or a local _build/ never fails the run.
-  log "git status --porcelain"
-  # Written to a file rather than captured in a shell variable: a dirty
-  # worktree has to reach the explicit check below, and keeping the
-  # inspection and the verdict apart makes the failure message readable.
-  git status --porcelain --untracked-files=no > .mbti-drift.txt
-  if [ -s .mbti-drift.txt ]; then
-    echo "the generated .mbti files are stale; run \`moon info\` and commit them:"
+  if ! diff -u .mbti-before.txt pkg.generated.mbti > .mbti-drift.txt; then
+    echo "the generated .mbti file is stale; run \`moon info\` and commit it:"
     cat .mbti-drift.txt
-    rm -f .mbti-drift.txt
+    rm -f .mbti-before.txt .mbti-drift.txt
     exit 1
   fi
-  rm -f .mbti-drift.txt
+  rm -f .mbti-before.txt .mbti-drift.txt
 fi
 
 if has_step test; then

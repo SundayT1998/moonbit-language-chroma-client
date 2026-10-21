@@ -2,17 +2,24 @@
 /// Tests for the batch-level constraints in `guard.mbt`: the rules a single
 /// record cannot violate, and the shape fixes applied on the way out and on
 /// the way back.
+///
+/// A blackbox test in the main package's directory: it reaches the client
+/// through `@chroma-client.*`, and goes through `try_catch` (declared in
+/// `client_test.mbt`) so the raised error comes back as a `Result` the test
+/// can match on instead of `is Err(...)`.
 
 ///|
 test "add refuses a batch that names the same id twice" {
   let transport = @chroma-client.MemoryTransport::new()
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => {
-    client.add("c1", [
-      @chroma-client.Record::of_embedding("r1", [1.0]),
-      @chroma-client.Record::of_embedding("r2", [2.0]),
-      @chroma-client.Record::of_embedding("r1", [3.0]),
-    ])
+    ignore(
+      client.add("c1", [
+        @chroma-client.Record::of_embedding("r1", [1.0]),
+        @chroma-client.Record::of_embedding("r2", [2.0]),
+        @chroma-client.Record::of_embedding("r1", [3.0]),
+      ]),
+    )
   })
   match result {
     Ok(_) => fail("expected an InvalidArgument error")
@@ -44,10 +51,12 @@ test "add refuses a batch whose vectors have different widths" {
   let transport = @chroma-client.MemoryTransport::new()
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => {
-    client.add("c1", [
-      @chroma-client.Record::of_embedding("r1", [1.0, 0.0, 0.0]),
-      @chroma-client.Record::of_embedding("r2", [1.0, 0.0]),
-    ])
+    ignore(
+      client.add("c1", [
+        @chroma-client.Record::of_embedding("r1", [1.0, 0.0, 0.0]),
+        @chroma-client.Record::of_embedding("r2", [1.0, 0.0]),
+      ]),
+    )
   })
   match result {
     Ok(_) => fail("expected an InvalidArgument error")
@@ -74,10 +83,12 @@ test "update checks vector width too, and allows a missing one" {
   ])
   assert_eq(transport.observed().length(), 1)
   let result = try_catch(() => {
-    client.update("c1", [
-      @chroma-client.Record::of_embedding("r1", [1.0, 2.0]),
-      @chroma-client.Record::of_embedding("r2", [1.0]),
-    ])
+    ignore(
+      client.update("c1", [
+        @chroma-client.Record::of_embedding("r1", [1.0, 2.0]),
+        @chroma-client.Record::of_embedding("r2", [1.0]),
+      ]),
+    )
   })
   match result {
     Ok(_) => fail("expected an InvalidArgument error")
@@ -144,9 +155,11 @@ test "a chunk that fails stops the sequence and reports what landed" {
   }
   let progress : Array[(Int32, Int32)] = []
   let result = try_catch(() => {
-    client.add("c1", records, options~, on_chunk=(sent, total) => {
-      progress.push((sent, total))
-    })
+    ignore(
+      client.add("c1", records, options~, on_chunk=(sent, total) => {
+        progress.push((sent, total))
+      }),
+    )
   })
   match result {
     Ok(_) => fail("expected the failing chunk to surface as an Api error")

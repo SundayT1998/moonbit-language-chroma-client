@@ -667,10 +667,12 @@ async test "add_async refuses a repeated id and a width mismatch" {
   let transport = ScriptedAsyncTransport::new()
   let client = ChromaClient::new(transport)
   let duplicate = try_async(() => {
-    client.add_async("c1", [
-      Record::of_embedding("r1", [1.0]),
-      Record::of_embedding("r1", [2.0]),
-    ])
+    ignore(
+      client.add_async("c1", [
+        Record::of_embedding("r1", [1.0]),
+        Record::of_embedding("r1", [2.0]),
+      ]),
+    )
   })
   match duplicate {
     Ok(_) => fail("expected the duplicate id to be refused")
@@ -679,10 +681,12 @@ async test "add_async refuses a repeated id and a width mismatch" {
       fail("expected an InvalidArgument error, got " + other.to_string())
   }
   let width = try_async(() => {
-    client.add_async("c1", [
-      Record::of_embedding("r1", [1.0, 2.0]),
-      Record::of_embedding("r2", [1.0]),
-    ])
+    ignore(
+      client.add_async("c1", [
+        Record::of_embedding("r1", [1.0, 2.0]),
+        Record::of_embedding("r2", [1.0]),
+      ]),
+    )
   })
   match width {
     Ok(_) => fail("expected the width mismatch to be refused")
