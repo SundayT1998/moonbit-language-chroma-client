@@ -21,15 +21,9 @@ test "decode_count accepts an enveloped integer and rejects the rest" {
   // Chroma wraps counts differently across versions; a numeric string is
   // accepted, a non-numeric one is a decode error rather than a silent 0.
   assert_eq(client.count_collections(), 7)
-  assert_true(
-    try_catch(() => ignore(client.count_collections())) is Err(Decode(_)),
-  )
-  assert_true(
-    try_catch(() => ignore(client.count_collections())) is Err(Decode(_)),
-  )
-  assert_true(
-    try_catch(() => ignore(client.count_collections())) is Err(Decode(_)),
-  )
+  assert_true(try_catch(() => ignore(client.count_collections())) is Decode(_))
+  assert_true(try_catch(() => ignore(client.count_collections())) is Decode(_))
+  assert_true(try_catch(() => ignore(client.count_collections())) is Decode(_))
 }
 
 ///|
@@ -50,7 +44,7 @@ test "a non-object response is reported as a decode error" {
   let client = @chroma-client.ChromaClient::new(transport)
   // `get_collection` requires an object with `id`/`name`; an array is not one.
   assert_true(
-    try_catch(() => ignore(client.get_collection("docs"))) is Err(Decode(_)),
+    try_catch(() => ignore(client.get_collection("docs"))) is Decode(_),
   )
 }
 
@@ -65,13 +59,13 @@ test "a field of the wrong type is reported as a decode error" {
   ])
   let client = @chroma-client.ChromaClient::new(transport)
   assert_true(
-    try_catch(() => ignore(client.get_collection("docs"))) is Err(Decode(_)),
+    try_catch(() => ignore(client.get_collection("docs"))) is Decode(_),
   )
   // A non-object `metadata` decodes as empty metadata, not as a failure.
   let collection = client.get_or_create_collection("docs")
   assert_eq(collection.metadata, [])
   // `ids` is the one required field of a result set.
-  assert_true(try_catch(() => ignore(client.get("c1"))) is Err(Decode(_)))
+  assert_true(try_catch(() => ignore(client.get("c1"))) is Decode(_))
 }
 
 ///|
@@ -88,7 +82,7 @@ test "a response above the size limit is refused before it is parsed" {
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.get_collection("docs")))
   match result {
-    Err(Decode(message)) => assert_true(message.contains("above the"))
+    Decode(message) => assert_true(message.contains("above the"))
     _ => fail("expected the size guard to refuse the body")
   }
 }
@@ -104,12 +98,12 @@ test "heartbeat tolerates a renamed envelope and a bare number" {
   // The documented key is `nanosecond heartbeat`; a rename must still yield
   // the value, and a numeric string must still be read as a number.
   assert_eq(client.heartbeat(), 123)
-  assert_true(try_catch(() => ignore(client.heartbeat())) is Err(Decode(_)))
-  assert_true(try_catch(() => ignore(client.heartbeat())) is Err(Decode(_)))
+  assert_true(try_catch(() => ignore(client.heartbeat())) is Decode(_))
+  assert_true(try_catch(() => ignore(client.heartbeat())) is Decode(_))
 }
 
 ///|
-test "hearbeate tolerates a bare number" {
+test "heartbeat tolerates a bare number" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "77"),
   ])
@@ -147,7 +141,7 @@ test "list_collections rejects a non-array response" {
   ])
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.list_collections()))
-  assert_true(result is Err(Decode(_)))
+  assert_true(result is Decode(_))
 }
 
 ///|
@@ -409,12 +403,12 @@ test "embedding_from_json reports a malformed vector" {
   let non_number = @json.parse("[1,\"x\"]")
   assert_true(
     try_catch(() => ignore(@chroma-client.embedding_from_json(non_number)))
-    is Err(Decode(_)),
+    is Decode(_),
   )
   let not_an_array = @json.parse("1")
   assert_true(
     try_catch(() => ignore(@chroma-client.embedding_from_json(not_an_array)))
-    is Err(Decode(_)),
+    is Decode(_),
   )
 }
 
@@ -480,7 +474,7 @@ test "an error body without a message falls back to the code and the body" {
 }
 
 ///|
-test "retry policy clamps a negative delay ceiling" {
+test "RetryPolicy::new clamps a negative delay ceiling" {
   let policy = @chroma-client.RetryPolicy::new(max_delay_ms=-1)
   assert_eq(policy.max_delay_ms, 0)
   let transport = @chroma-client.RetryTransport::new(
@@ -525,7 +519,7 @@ test "the heartbeat fallback reports a decode error for an empty object" {
   let client = @chroma-client.ChromaClient::new(transport)
   // No documented key and no first field to fall back to: there is no
   // timestamp to return, and reporting 0 would look like a stopped server.
-  assert_true(try_catch(() => ignore(client.heartbeat())) is Err(Decode(_)))
+  assert_true(try_catch(() => ignore(client.heartbeat())) is Decode(_))
 }
 
 ///|
@@ -597,7 +591,7 @@ test "the delete path forwards each optional filter field" {
   // An empty filter is refused locally: chroma-go requires one of ids /
   // where / where_document, and deleting everything by accident is not a
   // default worth keeping.
-  assert_true(try_catch(() => client.delete("c1")) is Err(InvalidArgument(_)))
+  assert_true(try_catch(() => client.delete("c1")) is InvalidArgument(_))
   assert_eq(transport.observed().length(), 1)
 }
 
@@ -607,17 +601,16 @@ test "validate_limit_offset rejects negative windows" {
   // confusing server error, so it is refused before a request is built.
   assert_true(
     try_catch(() => @chroma-client.validate_limit_offset(Some(-1), None))
-    is Err(InvalidArgument(_)),
+    is InvalidArgument(_),
   )
   assert_true(
     try_catch(() => @chroma-client.validate_limit_offset(None, Some(-1)))
-    is Err(InvalidArgument(_)),
+    is InvalidArgument(_),
   )
-  // limit and offset are independent, so this window is legal.
-  assert_true(
-    try_catch(() => @chroma-client.validate_limit_offset(Some(10), Some(10)))
-    is Ok(_),
-  )
+  // limit and offset are independent, so this window is legal: nothing raised.
+  @chroma-client.validate_limit_offset(Some(10), Some(10)) catch {
+    error => fail("the window was legal, got " + error.to_string())
+  }
 }
 
 ///|
@@ -667,7 +660,7 @@ test "a scalar response decodes as empty optional fields" {
   assert_eq(client.get("c1").embeddings, [])
   // A non-array `ids` is still a decode error, so the empty defaults above
   // are not hiding a malformed result entirely.
-  assert_true(try_catch(() => ignore(client.get("c1"))) is Err(Decode(_)))
+  assert_true(try_catch(() => ignore(client.get("c1"))) is Decode(_))
 }
 
 ///|

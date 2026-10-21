@@ -1,5 +1,5 @@
 ///|
-test "retry is off by default" {
+test "a policy that is not enabled retries nothing" {
   let inner = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
     @chroma-client.Response::json(200, "{\"count\":1}"),
@@ -7,13 +7,13 @@ test "retry is off by default" {
   let transport = @chroma-client.RetryTransport::new(inner)
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
   // exactly one request went out
   assert_eq(inner.observed().length(), 1)
 }
 
 ///|
-test "enabled retry re-sends 5xx until it succeeds" {
+test "an enabled policy re-sends 5xx until it succeeds" {
   let inner = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(503, "{\"error\":\"Unavailable\"}"),
     @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
@@ -29,7 +29,7 @@ test "enabled retry re-sends 5xx until it succeeds" {
 }
 
 ///|
-test "retry re-sends 429 and reports each attempt" {
+test "an enabled policy re-sends 429 and reports each attempt" {
   let inner = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(429, "{\"error\":\"TooManyRequests\"}"),
     @chroma-client.Response::json(200, "{\"ids\":[]}"),
@@ -50,7 +50,7 @@ test "retry re-sends 429 and reports each attempt" {
 }
 
 ///|
-test "retry gives up after max_attempts and returns the last error" {
+test "a policy gives up after max_attempts and returns the last error" {
   // the third response is a success, but max_attempts=2 stops before it
   let inner = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
@@ -63,12 +63,12 @@ test "retry gives up after max_attempts and returns the last error" {
   )
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
   assert_eq(inner.observed().length(), 2)
 }
 
 ///|
-test "retry does not re-send deterministic client errors" {
+test "a policy does not re-send deterministic client errors" {
   let inner = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(400, "{\"error\":\"BadRequest\"}"),
   ])
@@ -78,12 +78,12 @@ test "retry does not re-send deterministic client errors" {
   )
   let client = @chroma-client.ChromaClient::new(transport)
   let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
   assert_eq(inner.observed().length(), 1)
 }
 
 ///|
-test "retry stamps the delay header for the next attempt" {
+test "RetryTransport stamps the delay header for the next attempt" {
   let inner = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
     @chroma-client.Response::json(200, "{\"count\":1}"),
@@ -106,7 +106,7 @@ test "retry stamps the delay header for the next attempt" {
 }
 
 ///|
-test "retry policy computes an exponential backoff with a ceiling" {
+test "RetryPolicy::delay_ms computes an exponential backoff with a ceiling" {
   let policy = @chroma-client.RetryPolicy::new(
     enabled=true,
     initial_delay_ms=100,
@@ -121,7 +121,7 @@ test "retry policy computes an exponential backoff with a ceiling" {
 }
 
 ///|
-test "retry policy clamps nonsensical settings" {
+test "RetryPolicy::new clamps nonsensical settings" {
   let policy = @chroma-client.RetryPolicy::new(
     enabled=true,
     max_attempts=0,
@@ -134,7 +134,7 @@ test "retry policy clamps nonsensical settings" {
 }
 
 ///|
-test "retry composes with the timeout transport" {
+test "RetryTransport composes with the timeout transport" {
   let inner = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
     @chroma-client.Response::json(200, "{\"count\":1}"),
@@ -167,9 +167,10 @@ test "an inner transport's parsed error is not flattened into Transport" {
     policy=@chroma-client.RetryPolicy::new(enabled=true),
   )
   let client = @chroma-client.ChromaClient::new(transport)
-  let result = try_catch(() => ignore(client.get_collection("notes")))
   // get_collection turns a 404 into None, so nothing is raised here
-  assert_true(result is Ok(_))
+  ignore(client.get_collection("notes")) catch {
+    error => fail("the 404 should have become None, got " + error.to_string())
+  }
 
   let missing = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(
@@ -184,7 +185,7 @@ test "an inner transport's parsed error is not flattened into Transport" {
   )
   let result = try_catch(() => ignore(client.get_collection("notes")))
   match result {
-    Err(Api(error)) => {
+    Api(error) => {
       assert_eq(error.status, 409)
       assert_eq(error.message, "exists")
     }
@@ -193,7 +194,7 @@ test "an inner transport's parsed error is not flattened into Transport" {
 }
 
 ///|
-test "retry replaces the delay header on every attempt" {
+test "RetryTransport replaces the delay header on every attempt" {
   // The header is recomputed per attempt rather than accumulated, so the
   // second retry must show the second delay, not the first one added to it.
   let inner = @chroma-client.MemoryTransport::new(responses=[
@@ -261,7 +262,7 @@ test "a disabled policy sends exactly one request" {
     ),
   )
   let result = try_catch(() => ignore(client.count_collections()))
-  assert_true(result is Err(Api(_)))
+  assert_true(result is Api(_))
   assert_eq(inner.observed().length(), 1)
 }
 
@@ -287,4 +288,39 @@ test "request_retry_delay_ms reads the delay and ignores junk" {
     headers: Map::from_array([(@chroma-client.RETRY_DELAY_HEADER, "0")]),
   }
   assert_eq(@chroma-client.request_retry_delay_ms(zero), None)
+}
+
+///|
+test "the transport and is_retryable agree on what is worth re-sending" {
+  // One status per attempt, through both the transport's decision and the
+  // caller-facing predicate.
+  let transient : Array[Int32] = [429, 500, 503, 599]
+  for code in transient {
+    let inner = @chroma-client.MemoryTransport::new(responses=[
+      @chroma-client.Response::json(code, "upstream boom"),
+      @chroma-client.Response::json(200, "{\"count\":1}"),
+    ])
+    let client = @chroma-client.ChromaClient::new(
+      @chroma-client.RetryTransport::new(
+        inner,
+        policy=@chroma-client.RetryPolicy::new(enabled=true),
+      ),
+    )
+    assert_eq(client.count_collections(), 1)
+    assert_eq(inner.observed().length(), 2)
+  }
+  // A 4xx that is not 429 is answered once and reported as fatal.
+  let inner = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(400, "{\"error\":\"BadRequest\"}"),
+    @chroma-client.Response::json(200, "{\"count\":1}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    @chroma-client.RetryTransport::new(
+      inner,
+      policy=@chroma-client.RetryPolicy::new(enabled=true),
+    ),
+  )
+  let error = try_catch(() => ignore(client.count_collections()))
+  assert_true(!error.is_retryable())
+  assert_eq(inner.observed().length(), 1)
 }

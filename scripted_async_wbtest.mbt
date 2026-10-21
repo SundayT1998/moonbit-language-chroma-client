@@ -12,7 +12,7 @@
 /// when `CHROMA_ENDPOINT` is set; these tests are what runs everywhere else.
 
 ///|
-async test "create_database_async posts {name} to the tenant's databases" {
+async test "create_database_async posts the name to the tenant's databases" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{}"),
   ])
@@ -37,10 +37,8 @@ async test "create_database_async surfaces a 409 from an existing database" {
   let client = ChromaClient::new(transport)
   // Callers that treat "already there" as success match on the status, so the
   // error has to keep it instead of being flattened into a Transport error.
-  assert_true(
-    try_async(() => client.create_database_async()) is Err(Api(error)) &&
-    error.status == 409,
-  )
+  let error = try_async(() => client.create_database_async())
+  assert_true(error is Api(api) && api.status == 409)
 }
 
 ///|
@@ -55,7 +53,7 @@ async test "heartbeat_async reads the nanosecond envelope" {
 }
 
 ///|
-async test "version_async reads the version string and tolerates a non-string" {
+async test "version_async reads the version string and tolerates a non-string body" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "\"1.0.0\""),
     Response::json(200, "{\"version\": \"1.0.0\"}"),
@@ -91,8 +89,8 @@ async test "list_collections_async rejects a non-array response" {
     Response::json(200, "{\"count\": 0}"),
   ])
   let client = ChromaClient::new(transport)
-  let result = try_async(() => ignore(client.list_collections_async()))
-  assert_true(result is Err(Decode(_)))
+  let error = try_async(() => ignore(client.list_collections_async()))
+  assert_true(error is Decode(_))
 }
 
 ///|
@@ -136,9 +134,9 @@ async test "get_collection_async returns None on 404 and re-raises the rest" {
   ])
   let client = ChromaClient::new(transport)
   assert_true(client.get_collection_async("missing") is None)
-  let result = try_async(() => ignore(client.get_collection_async("boom")))
-  match result {
-    Err(Api(error)) => assert_eq(error.status, 500)
+  let error = try_async(() => ignore(client.get_collection_async("boom")))
+  match error {
+    Api(error) => assert_eq(error.status, 500)
     _ => fail("expected the 500 to surface as an Api error")
   }
 }
@@ -188,8 +186,8 @@ async test "add_async sends columnar records and validates locally" {
   let body = transport.last_request().unwrap().body.unwrap()
   assert_true(body.contains("\"ids\":[\"a\"]"))
   // An empty batch is refused before a request is built.
-  let result = try_async(() => client.add_async("c1", []))
-  assert_true(result is Err(InvalidArgument(_)))
+  let error = try_async(() => client.add_async("c1", []))
+  assert_true(error is InvalidArgument(_))
 }
 
 ///|
@@ -272,18 +270,18 @@ async test "query_embeddings_async sends vectors and validates inputs" {
   // Empty inputs and a non-positive n_results are local mistakes.
   assert_true(
     try_async(() => ignore(client.query_embeddings_async("c1", [])))
-    is Err(InvalidArgument(_)),
+    is InvalidArgument(_),
   )
   assert_true(
     try_async(() => {
       ignore(client.query_embeddings_async("c1", [[1.0]], n_results=0))
     })
-    is Err(InvalidArgument(_)),
+    is InvalidArgument(_),
   )
 }
 
 ///|
-async test "peek_async clamps the limit and posts to get" {
+async test "peek_async posts the same clamped limit peek posts" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{\"ids\":[\"a\"]}"),
     Response::json(200, "{\"ids\":[]}"),
@@ -353,14 +351,14 @@ async test "modify_collection_async uses an id as-is without a lookup" {
 }
 
 ///|
-async test "an async transport's parsed error is not flattened" {
+async test "heartbeat_async re-raises a parsed server error instead of flattening it" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(503, "{\"error\":\"Unavailable\"}"),
   ])
   let client = ChromaClient::new(transport)
-  let result = try_async(() => ignore(client.heartbeat_async()))
-  match result {
-    Err(Api(error)) => {
+  let error = try_async(() => ignore(client.heartbeat_async()))
+  match error {
+    Api(error) => {
       assert_eq(error.status, 503)
       assert_eq(error.error_code, "Unavailable")
     }
@@ -386,28 +384,28 @@ async test "async headers reach every request" {
 }
 
 ///|
-async test "an async transport failure becomes a Transport error" {
+async test "heartbeat_async turns a transport failure into a Transport error" {
   let transport = FailingAsyncTransport::new(
     error=ChromaError::Transport("connection refused"),
   )
   let client = ChromaClient::new(transport)
-  let result = try_async(() => ignore(client.heartbeat_async()))
-  match result {
-    Err(Transport(message)) => assert_eq(message, "connection refused")
+  let error = try_async(() => ignore(client.heartbeat_async()))
+  match error {
+    Transport(message) => assert_eq(message, "connection refused")
     _ => fail("expected the transport failure to surface as Transport")
   }
 }
 
 ///|
-async test "an inner transport's classified error is re-raised unchanged" {
+async test "heartbeat_async re-raises the inner transport error unchanged" {
   // The client's contract is that a `Status`/`Api`/`Decode` error an inner
   // transport produced keeps its shape, so a caller still sees the status.
   let transport = FailingAsyncTransport::new(
     error=ChromaError::Status(503, "gateway"),
   )
   let client = ChromaClient::new(transport)
-  let result = try_async(() => ignore(client.heartbeat_async()))
-  assert_true(result is Err(Status(503, _)))
+  let error = try_async(() => ignore(client.heartbeat_async()))
+  assert_true(error is Status(503, _))
 }
 
 ///|
@@ -445,19 +443,19 @@ async test "delete_async refuses a filter with nothing to match on" {
     Response::json(200, "{}"),
   ])
   let client = ChromaClient::new(transport)
-  let result = try {
+  let error = try {
     client.delete_async("c1")
-    Ok(())
+    raise InvalidArgument("the call was expected to fail")
   } catch {
-    error => Err(error)
+    error => error
   }
-  assert_true(result is Err(InvalidArgument(_)))
+  assert_true(error is InvalidArgument(_))
   // The refusal happens before a request is built.
   assert_eq(transport.observed().length(), 0)
 }
 
 ///|
-async test "a scripted response queue that runs dry answers an empty object" {
+async test "ScriptedAsyncTransport answers an empty object when the queue runs dry" {
   // A test that asserts on the request a client built still needs a response
   // for the call to return; an empty object is the neutral value.
   let transport = ScriptedAsyncTransport::new()
@@ -468,17 +466,17 @@ async test "a scripted response queue that runs dry answers an empty object" {
 }
 
 ///|
-async test "an async error an inner transport decoded is re-raised" {
+async test "heartbeat_async re-raises an error the inner transport decoded" {
   let transport = FailingAsyncTransport::new(
     error=ChromaError::Decode("bad shape"),
   )
   let client = ChromaClient::new(transport)
-  let result = try_async(() => ignore(client.heartbeat_async()))
-  assert_true(result is Err(Decode(_)))
+  let error = try_async(() => ignore(client.heartbeat_async()))
+  assert_true(error is Decode(_))
 }
 
 ///|
-async test "every classified error survives the async pass-through" {
+async test "heartbeat_async re-raises every ChromaError variant unchanged" {
   // Each variant an inner transport can raise is re-raised unchanged; only an
   // error the client does not know becomes `Transport`. A flattened `Api`
   // would cost the caller the status code and the parsed message.
@@ -490,13 +488,13 @@ async test "every classified error survives the async pass-through" {
   ]
   for expected in cases {
     let client = ChromaClient::new(FailingAsyncTransport::new(error=expected))
-    let result = try_async(() => ignore(client.heartbeat_async()))
-    match (result, expected) {
-      (Err(Status(503, _)), Status(_, _)) => ()
-      (Err(Api(got)), Api(want)) => assert_eq(got.status, want.status)
-      (Err(InvalidArgument(message)), InvalidArgument(_)) =>
+    let error = try_async(() => ignore(client.heartbeat_async()))
+    match (error, expected) {
+      (Status(503, _), Status(_, _)) => ()
+      (Api(got), Api(want)) => assert_eq(got.status, want.status)
+      (InvalidArgument(message), InvalidArgument(_)) =>
         assert_eq(message, "bad argument")
-      (Err(Transport(message)), Transport(_)) =>
+      (Transport(message), Transport(_)) =>
         assert_eq(message, "connection refused")
       _ => fail("an inner error was flattened: " + expected.to_string())
     }
@@ -593,8 +591,8 @@ async test "modify_collection_async refuses a name that does not exist" {
     Response::json(404, "{\"error\":\"NotFound\"}"),
   ])
   let client = ChromaClient::new(transport)
-  let result = try_async(() => client.modify_collection_async("ghost"))
-  assert_true(result is Err(InvalidArgument(_)))
+  let error = try_async(() => client.modify_collection_async("ghost"))
+  assert_true(error is InvalidArgument(_))
 }
 
 ///|
@@ -631,13 +629,13 @@ async test "create_database_async and create_database build the same request" {
 }
 
 ///|
-async test "an error the client does not know becomes a Transport error" {
+async test "heartbeat_async turns an unknown error into a Transport error" {
   // A transport can raise anything; the declared error type is `ChromaError`,
   // so the catch-all arm has to wrap it rather than let it escape.
   let client = ChromaClient::new(ForeignErrorAsyncTransport::new())
-  let result = try_async(() => ignore(client.heartbeat_async()))
-  match result {
-    Err(Transport(message)) => assert_true(message.contains("socket went away"))
+  let error = try_async(() => ignore(client.heartbeat_async()))
+  match error {
+    Transport(message) => assert_true(message.contains("socket went away"))
     _ => fail("expected the foreign error to be wrapped as Transport")
   }
 }

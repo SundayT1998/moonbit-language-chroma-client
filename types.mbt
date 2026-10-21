@@ -74,9 +74,11 @@ pub fn Config::with_header(
 ///|
 /// Returns a copy of the configuration with a different request deadline.
 ///
-/// `timeout_ms <= 0` turns the deadline off. The value is not stamped on
-/// requests here: `AsyncHttpTransport::from_config` is what turns it into a
-/// real `@async.with_timeout`, because only the transport owns a socket.
+/// `timeout_ms <= 0` turns the deadline off. The client stamps the value on
+/// every request as `x-chroma-timeout-ms`, and it is the transport that turns
+/// that header into a real `@async.with_timeout` — the bundled
+/// `AsyncHttpTransport` does, because only a transport owns a socket. A
+/// transport that ignores the header still works; it just has no deadline.
 pub fn Config::with_timeout_ms(self : Config, timeout_ms : Int32) -> Config {
   { ..self, timeout_ms, }
 }

@@ -300,8 +300,9 @@ pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(
 ///|
 /// Returns a small sample of the records in a collection.
 ///
-/// `limit` is capped at `peek_limit` so a stray large value cannot turn a
-/// preview into a full scan of the collection.
+/// The async counterpart of `peek`: same body, same clamp, same defaults —
+/// `limit` is clamped to `PEEK_LIMIT` (1..=100) and `include_fields` defaults
+/// to `Include::default()`. See `peek` for why there is no `where` clause.
 pub async fn[T : AsyncTransport] ChromaClient::peek_async(
   self : ChromaClient[T],
   collection_id : String,
@@ -316,9 +317,10 @@ pub async fn[T : AsyncTransport] ChromaClient::peek_async(
 ///|
 /// Updates a collection's name and/or metadata.
 ///
-/// `new_name` of `None` keeps the current name. `name` may be the collection's
-/// name or its id; a name is looked up first, because the server's `PUT`
-/// endpoint only accepts an id (see `resolve_collection_id`).
+/// The async counterpart of `modify_collection`: `new_name` of `None` keeps
+/// the current name, `metadata` of `None` keeps the current metadata, and
+/// `name` may be the collection's id or its name, which is looked up first
+/// because the server's `PUT` endpoint only accepts an id.
 pub async fn[T : AsyncTransport] ChromaClient::modify_collection_async(
   self : ChromaClient[T],
   name : String,

@@ -152,12 +152,30 @@ pub fn ChromaError::status_code(self : ChromaError) -> Int32? {
 }
 
 ///|
+/// Whether the status `code` is worth retrying: 429 and 5xx, i.e. the server
+/// was reachable but too busy or broken.
+///
+/// This is the single spelling of the rule. `Api` and `Status` both answer
+/// through it, and `RetryTransport` uses it to decide whether to re-send, so
+/// the error a caller inspects and the decision the transport takes cannot
+/// drift apart.
+pub fn is_retryable_status(code : Int32) -> Bool {
+  code == 429 || (code >= 500 && code < 600)
+}
+
+///|
 /// Whether the error is worth retrying: 429 and 5xx, i.e. the server was
 /// reachable but too busy or broken. Client errors (4xx except 429) are
 /// deterministic and repeating them only wastes a round-trip.
+///
+/// The verdict comes from `status_code()` for every variant that carries a
+/// numeric status, so a `Status` (an unparsed body, a proxy page) keeps the
+/// retry semantics its code implies instead of degrading to "not retryable"
+/// just because the body was not Chroma's. Only `Transport`, `Decode` and
+/// `InvalidArgument` have no status and answer `false`.
 pub fn ChromaError::is_retryable(self : ChromaError) -> Bool {
   match self.status_code() {
-    Some(code) => code == 429 || (code >= 500 && code < 600)
+    Some(code) => is_retryable_status(code)
     None => false
   }
 }

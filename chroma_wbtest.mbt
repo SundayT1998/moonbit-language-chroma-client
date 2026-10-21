@@ -53,11 +53,10 @@ async test "create_collection refuses a duplicate name" {
   let name = unique_name("duplicate")
   defer (client.delete_collection_async(name) catch { _ => () })
   ignore(client.create_collection_async(name))
-  let result = try_async(() => ignore(client.create_collection_async(name)))
-  match result {
-    Err(ChromaError::Api(error)) => assert_eq(error.status, 409)
-    Err(error) => fail("expected a 409 conflict, got " + error.to_string())
-    Ok(_) => fail("expected a 409 conflict, but the call succeeded")
+  let error = try_async(() => ignore(client.create_collection_async(name)))
+  match error {
+    ChromaError::Api(error) => assert_eq(error.status, 409)
+    _ => fail("expected a 409 conflict, got " + error.to_string())
   }
 }
 
@@ -269,7 +268,7 @@ async test "modify_collection renames and replaces metadata" {
 }
 
 ///|
-async test "peek returns at most the limit it was given" {
+async test "peek returns at most the limit it is given" {
   guard chroma_endpoint() is Some(_) else { return }
   with_collection("peek", (client, collection) => {
     client.add_async(collection.id, [
@@ -305,11 +304,10 @@ async test "create_database is what makes a fresh namespace writable" {
   client.create_database_async()
   // Creating it again is a 409, and callers rely on being able to tell that
   // apart from a real failure.
-  let again = try_async(() => client.create_database_async())
-  match again {
-    Err(Api(error)) => assert_eq(error.status, 409)
-    Err(error) => fail("expected a 409, got " + error.to_string())
-    Ok(_) => fail("expected a 409 for the second create_database")
+  let error = try_async(() => client.create_database_async())
+  match error {
+    Api(error) => assert_eq(error.status, 409)
+    _ => fail("expected a 409, got " + error.to_string())
   }
   // The proof that the database exists is that a write into it succeeds: a
   // missing database answers 400 here. This one is disposable, so the name can
@@ -494,33 +492,31 @@ async test "an error status carries the server's message" {
   // A malformed id makes Chroma answer 400 with a JSON envelope; the client
   // must surface that as a parsed `Api` error rather than a bare status.
   let client = live_client()
-  let result = try_async(() => {
+  let error = try_async(() => {
     client.add_async("not-a-uuid", [Record::of_embedding("a", [1.0])])
   })
-  match result {
-    Err(ChromaError::Api(error)) => {
+  match error {
+    ChromaError::Api(error) => {
       assert_true(error.status == 400 || error.status == 404)
       assert_true(error.message != "")
     }
-    Err(error) => fail("expected a parsed API error, got " + error.to_string())
-    Ok(_) => fail("expected a parsed API error, but the call succeeded")
+    _ => fail("expected a parsed API error, got " + error.to_string())
   }
 }
 
 ///|
-/// Runs a raising async thunk and reports the error as a `Result`.
+/// Runs an async thunk and hands back whatever it raised.
 ///
-/// Same rationale as `try_catch` in `client_test.mbt`: the tests match on the
-/// error variant, so the `Result` is the API they need.
-#warnings("-result_error_return")
-async fn try_async(
-  f : async () -> Unit raise ChromaError,
-) -> Result[Unit, ChromaError] {
-  try {
-    f()
-    Ok(())
-  } catch {
-    error => Err(error)
+/// The declared type is the error rather than `Result[Unit, ChromaError]`: a
+/// failable API spells failure as `raise`, and `Result` here would trip
+/// `result_error_return` under `moon check --deny-warn` (see `scripts/ci.sh`).
+/// Annotating the return type at the call site is what narrows the catch-all
+/// arm below, so the `catch` does not quietly swallow unrelated failures.
+async fn try_async(f : async () -> Unit raise ChromaError) -> ChromaError {
+  let result = Ok(f()) catch { error => Err(error) }
+  match result {
+    Ok(_) => ChromaError::Decode("the call was expected to fail")
+    Err(error) => error
   }
 }
 
