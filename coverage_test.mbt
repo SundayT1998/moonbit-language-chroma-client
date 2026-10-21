@@ -335,13 +335,14 @@ test "query tolerates a malformed per-query row" {
   ])
   let client = @chroma-client.ChromaClient::new(transport)
   let result = client.query_embeddings("c1", [[1.0]])
-  // `ids: [null]` is a row that is not an array, so there is no result at
-  // all. The other fields do have a row, and keep their position: an entry
-  // of the wrong type becomes `None` rather than disappearing.
+  // `ids: [null]` is a row that is not an array: the malformed row leaves no
+  // ids, and each column is padded to match them rather than keeping entries
+  // that belong to no id. A value of the wrong type inside a well-formed row
+  // becomes `None` instead (`guard_test.mbt`).
   assert_eq(result.ids, [])
-  assert_eq(result.documents, [None])
-  assert_eq(result.embeddings, [None])
-  assert_eq(result.distances, [None])
+  assert_eq(result.documents, [])
+  assert_eq(result.embeddings, [])
+  assert_eq(result.distances, [])
 }
 
 ///|

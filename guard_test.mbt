@@ -1,0 +1,258 @@
+///|
+/// Tests for the batch-level constraints in `guard.mbt`: the rules a single
+/// record cannot violate, and the shape fixes applied on the way out and on
+/// the way back.
+
+///|
+test "add refuses a batch that names the same id twice" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = try_catch(() => {
+    client.add("c1", [
+      @chroma-client.Record::of_embedding("r1", [1.0]),
+      @chroma-client.Record::of_embedding("r2", [2.0]),
+      @chroma-client.Record::of_embedding("r1", [3.0]),
+    ])
+  })
+  match result {
+    Err(InvalidArgument(message)) => {
+      assert_true(message.contains("r1"))
+      // both positions are named, so the caller can see the collision
+      assert_true(message.contains("index 0"))
+      assert_true(message.contains("index 2"))
+    }
+    _ => fail("expected an InvalidArgument error")
+  }
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "upsert allows a repeated id because the second write is defined" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  client.upsert("c1", [
+    @chroma-client.Record::of_embedding("r1", [1.0]),
+    @chroma-client.Record::of_embedding("r1", [2.0]),
+  ])
+  assert_eq(transport.observed().length(), 1)
+}
+
+///|
+test "add refuses a batch whose vectors have different widths" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = try_catch(() => {
+    client.add("c1", [
+      @chroma-client.Record::of_embedding("r1", [1.0, 0.0, 0.0]),
+      @chroma-client.Record::of_embedding("r2", [1.0, 0.0]),
+    ])
+  })
+  match result {
+    Err(InvalidArgument(message)) => {
+      assert_true(message.contains("r2"))
+      assert_true(message.contains("r1"))
+      assert_true(message.contains("2-dimensional embedding"))
+      assert_true(message.contains("has 3;"))
+    }
+    _ => fail("expected an InvalidArgument error")
+  }
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "update checks vector width too, and allows a missing one" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  // a record without a vector is a metadata-only patch: no width to check
+  client.update("c1", [
+    @chroma-client.Record::of_embedding("r1", [1.0, 2.0]),
+    { id: "r2", document: Some("x"), embedding: None, metadata: [], },
+  ])
+  assert_eq(transport.observed().length(), 1)
+  let result = try_catch(() => {
+    client.update("c1", [
+      @chroma-client.Record::of_embedding("r1", [1.0, 2.0]),
+      @chroma-client.Record::of_embedding("r2", [1.0]),
+    ])
+  })
+  assert_true(result is Err(InvalidArgument(_)))
+}
+
+///|
+test "a chunked add sends one request per chunk, in order" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let records : Array[@chroma-client.Record] = []
+  for i in 0..<5 {
+    records.push(
+      @chroma-client.Record::of_embedding("r" + i.to_string(), [i.to_double()]),
+    )
+  }
+  let progress : Array[(Int32, Int32)] = []
+  let options = @chroma-client.WriteOptions::new(max_batch_size=2)
+  client.add("c1", records, options~, on_chunk=(sent, total) => {
+    progress.push((sent, total))
+  })
+  let requests = transport.observed()
+  assert_eq(requests.length(), 3)
+  // 2 + 2 + 1 records, reported as a running total against the batch size
+  assert_eq(progress, [(2, 5), (4, 5), (5, 5)])
+  let first = @json.parse(requests[0].body.unwrap())
+  assert_eq(first is Json::Object(_), true)
+}
+
+///|
+test "a batch that fits in one chunk is not split" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  client.add(
+    "c1",
+    [
+      @chroma-client.Record::of_embedding("r1", [1.0]),
+      @chroma-client.Record::of_embedding("r2", [2.0]),
+    ],
+    options=@chroma-client.WriteOptions::new(max_batch_size=10),
+  )
+  assert_eq(transport.observed().length(), 1)
+}
+
+///|
+test "a chunk that fails stops the sequence and reports what landed" {
+  // the second chunk answers 500: chunks after it must not be sent
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+    @chroma-client.Response::json(
+      500, "{\"error\":\"InternalError\",\"message\":\"boom\"}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let records : Array[@chroma-client.Record] = []
+  let options = @chroma-client.WriteOptions::new(max_batch_size=2)
+  for i in 0..<6 {
+    records.push(
+      @chroma-client.Record::of_embedding("r" + i.to_string(), [i.to_double()]),
+    )
+  }
+  let progress : Array[(Int32, Int32)] = []
+  let result = try_catch(() => {
+    client.add("c1", records, options~, on_chunk=(sent, total) => {
+      progress.push((sent, total))
+    })
+  })
+  assert_true(result is Err(Api(_)))
+  // two requests: the one that worked and the one that failed
+  assert_eq(transport.observed().length(), 2)
+  assert_eq(progress, [(2, 6)])
+}
+
+///|
+test "write options can be sized from the server's preflight answer" {
+  let checks = @chroma-client.PreflightChecks::from_json(
+    @json.parse("{\"max_batch_size\":100}"),
+  )
+  assert_eq(
+    @chroma-client.WriteOptions::from_preflight(checks).max_batch_size,
+    100,
+  )
+  // an older server that advertises nothing keeps the single-request path
+  let empty = @chroma-client.PreflightChecks::from_json(@json.parse("{}"))
+  assert_eq(
+    @chroma-client.WriteOptions::from_preflight(empty).max_batch_size,
+    0,
+  )
+}
+
+///|
+test "a top-level key next to $and is folded into the operand list" {
+  // `{"$and": [a], "b": ..}` is not a conjunction Chroma understands; the
+  // plain key becomes one more operand rather than being dropped.
+  let clause = @json.parse("{\"$and\":[{\"a\":{\"$eq\":1}}],\"b\":{\"$eq\":2}}")
+  let normalized = @chroma-client.normalize_where(clause)
+  let operands = match normalized {
+    Json::Object(fields) => {
+      assert_eq(fields.length(), 1)
+      match fields.get("$and").unwrap() {
+        Json::Array(items) => items
+        _ => fail("expected an $and operand list")
+      }
+    }
+    _ => fail("expected an object")
+  }
+  assert_eq(operands.length(), 2)
+}
+
+///|
+test "normalize_where leaves a well-formed clause alone" {
+  let clause = @json.parse(
+    "{\"$and\":[{\"a\":{\"$eq\":1}},{\"b\":{\"$eq\":2}}]}",
+  )
+  assert_true(@chroma-client.normalize_where(clause) == clause)
+  let flat = @json.parse("{\"a\":{\"$eq\":1}}")
+  assert_true(@chroma-client.normalize_where(flat) == flat)
+}
+
+///|
+test "a where clause is normalized on the way out of get and delete" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[]}"),
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let clause = @json.parse("{\"$or\":[{\"a\":{\"$eq\":1}}],\"b\":{\"$eq\":2}}")
+  ignore(
+    client.get(
+      "c1",
+      filter=@chroma-client.Filter::new(where_clause=Some(clause)),
+    ),
+  )
+  client.delete(
+    "c1",
+    filter=@chroma-client.Filter::new(where_clause=Some(clause)),
+  )
+  for request in transport.observed() {
+    let body = @json.parse(request.body.unwrap())
+    // `get` also carries `include`, so look at the clause itself: only the
+    // operator survives at the top level, the plain key moved inside it.
+    let clause = required_object(body, "where")
+    let fields = match clause {
+      Json::Object(fields) => fields
+      _ => fail("expected a JSON object clause")
+    }
+    assert_eq(fields.length(), 1)
+    assert_eq(required_array(clause, "$or").length(), 2)
+  }
+}
+
+///|
+test "a query row that matched nothing pads its columns to the ids" {
+  // Chroma answers with one row per query embedding; a row with no match can
+  // come back with fewer entries than `ids`. Reading documents[i] over ids
+  // must not run off the end.
+  let body =
+    #|{"ids":[["r1","r2"]],"documents":[["d1"]],"distances":[[0.1,0.2]],"metadatas":[[{"k":"v"},{"k":"w"}]],"embeddings":[]}
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, body),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = client.query_embeddings("c1", [[1.0, 0.0]])
+  assert_eq(result.ids, ["r1", "r2"])
+  assert_eq(result.documents.length(), 2)
+  assert_eq(result.documents[0], Some("d1"))
+  assert_eq(result.documents[1], None)
+  assert_eq(result.distances.length(), 2)
+  assert_eq(result.embeddings.length(), 2)
+  assert_eq(result.embeddings[1], None)
+  assert_eq(result.metadatas.length(), 2)
+}
+
+///|
+test "a query result with no rows at all keeps its columns empty" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[[]]}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = client.query_embeddings("c1", [[1.0]])
+  assert_eq(result.ids.length(), 0)
+  assert_eq(result.documents.length(), 0)
+  assert_eq(result.metadatas.length(), 0)
+}

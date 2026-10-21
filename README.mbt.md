@@ -15,6 +15,10 @@ The README is the entry point; everything longer lives in [`docs/`](docs/):
   has to pass, the two test layers, code style, commit and PR conventions.
 - [`docs/chroma-api-coverage.md`](docs/chroma-api-coverage.md) — which Chroma
   v2 endpoints the client covers, which it deliberately does not, and why.
+- [`docs/protocol-constraints.md`](docs/protocol-constraints.md) — the rules
+  Chroma imposes that a thin endpoint wrapper gets wrong (columnar records,
+  batch limits, destructive filters, `where` spelling, short query rows), with
+  the input/output of each and where it is enforced.
 - [`docs/serialization-perf.md`](docs/serialization-perf.md) — what a large
   record batch costs to serialize, and why the write path is not streamed.
 
@@ -531,11 +535,21 @@ than a 400 and a round-trip:
   `embedding` (and, on `add` / `upsert`, a document without a vector);
 - an empty `embeddings` list on `query_embeddings`;
 - `n_results <= 0`, a negative `limit` or `offset`, and a `delete` whose filter
-  names nothing, or whose `limit` comes without a `where` clause.
+  names nothing, or whose `limit` comes without a `where` clause;
+- a write batch that names the same id twice (both positions are reported —
+  `upsert` is exempt, because writing an id twice is defined there), or whose
+  vectors do not all share one width.
 
-The checks are exposed as `validate_records`, `validate_query_inputs`,
-`validate_n_results`, `validate_limit_offset` (and its `validate_paging`
-spelling) if you build requests yourself.
+The checks are exposed as `validate_records`, `validate_batch`,
+`validate_query_inputs`, `validate_n_results`, `validate_limit_offset` (and its
+`validate_paging` spelling) if you build requests yourself.
+
+Batches are also bounded by the server: `WriteOptions::from_preflight` turns
+the `max_batch_size` a server advertises into a chunk size, and `add` /
+`upsert` then send that many records per request, reporting progress through
+`on_chunk`. See
+[`docs/protocol-constraints.md`](docs/protocol-constraints.md#2-three-constraints-a-single-record-cannot-show)
+for the whole story.
 
 ## Decoding rules
 

@@ -119,7 +119,23 @@ Some behaviour is not an endpoint but still has to be right:
   before a request is built: `records` empty or without a vector on
   `add`/`upsert`, an empty `query_embeddings`, `n_results <= 0`, a negative
   `limit`/`offset`, and a `delete` with nothing to match on (chroma-go refuses
-  that too — it would otherwise empty the collection).
+  that too — it would otherwise empty the collection). Batch-level rules —
+  a repeated id on `add`, vectors of differing width — live in
+  `validate_batch`.
+- **Batch size** — a write larger than the server's `max_batch_size` is sent in
+  chunks when the caller passes the size through `WriteOptions`,
+  `WriteOptions::from_preflight` takes it from `GET /pre-flight-checks`, and
+  `on_chunk` reports what has landed after each accepted chunk. Off by
+  default, which keeps the old one-request behaviour.
+- **`where` spelling** — a plain key sitting next to `$and` / `$or` is folded
+  into that operator's operand list (`normalize_where`) before it is sent, so
+  `{"$and": [..], "b": ..}` cannot be silently read as `$and` alone.
+- **Short query rows** — a query row that matched nothing comes back with
+  fewer entries than `ids`; every column is padded to `ids.length()` so reading
+  a result by index stays in bounds.
+
+[`docs/protocol-constraints.md`](protocol-constraints.md) is the long version
+of the last five bullets, with the request and response of each.
 
 ## Verifying coverage
 

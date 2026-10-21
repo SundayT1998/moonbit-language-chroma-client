@@ -35,11 +35,19 @@ pub fn metadata_from_json(Json) -> Array[(String, MetadataValue)]
 
 pub fn metadata_to_json(Array[(String, MetadataValue)]) -> Json
 
+pub fn no_progress(Int32, Int32) -> Unit
+
+pub fn normalize_where(Json) -> Json
+
+pub fn pad_query_result(QueryResult) -> QueryResult
+
 pub fn records_to_columns(Array[Record]) -> Json
 
 pub fn request_retry_delay_ms(Request) -> Int32?
 
 pub fn request_timeout_ms(Request) -> Int32?
+
+pub fn validate_batch(Array[Record], reject_duplicate_ids? : Bool) -> Unit raise ChromaError
 
 pub fn validate_limit_offset(Int32?, Int32?) -> Unit raise ChromaError
 
@@ -123,8 +131,8 @@ pub(all) struct ChromaClient[T] {
   transport : T
   config : Config
 }
-pub fn[T : Transport] ChromaClient::add(Self[T], String, Array[Record]) -> Unit raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::add_async(Self[T], String, Array[Record]) -> Unit raise ChromaError
+pub fn[T : Transport] ChromaClient::add(Self[T], String, Array[Record], options? : WriteOptions, on_chunk? : (Int32, Int32) -> Unit) -> Unit raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::add_async(Self[T], String, Array[Record], options? : WriteOptions, on_chunk? : (Int32, Int32) -> Unit) -> Unit raise ChromaError
 pub fn[T] ChromaClient::config(Self[T]) -> Config
 pub fn[T : Transport] ChromaClient::count(Self[T], String) -> Int32 raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::count_async(Self[T], String) -> Int32 raise ChromaError
@@ -161,8 +169,8 @@ pub fn[T : Transport] ChromaClient::query_embeddings(Self[T], String, Array[Arra
 pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(Self[T], String, Array[Array[Double]], n_results? : Int32, include_fields? : Include, filter? : Filter) -> QueryResult raise ChromaError
 pub fn[T : Transport] ChromaClient::update(Self[T], String, Array[Record], filter? : Filter) -> Unit raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::update_async(Self[T], String, Array[Record], filter? : Filter) -> Unit raise ChromaError
-pub fn[T : Transport] ChromaClient::upsert(Self[T], String, Array[Record]) -> Unit raise ChromaError
-pub async fn[T : AsyncTransport] ChromaClient::upsert_async(Self[T], String, Array[Record]) -> Unit raise ChromaError
+pub fn[T : Transport] ChromaClient::upsert(Self[T], String, Array[Record], options? : WriteOptions, on_chunk? : (Int32, Int32) -> Unit) -> Unit raise ChromaError
+pub async fn[T : AsyncTransport] ChromaClient::upsert_async(Self[T], String, Array[Record], options? : WriteOptions, on_chunk? : (Int32, Int32) -> Unit) -> Unit raise ChromaError
 pub fn[T : Transport] ChromaClient::version(Self[T]) -> String raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::version_async(Self[T]) -> String raise ChromaError
 
@@ -383,7 +391,22 @@ pub fn[T] TimeoutTransport::new(T, Int32) -> Self[T]
 pub fn[T : Transport] TimeoutTransport::send(Self[T], Request) -> Response raise
 pub impl[T : Transport] Transport for TimeoutTransport[T]
 
+pub(all) struct WriteOptions {
+  max_batch_size : Int32
+} derive(Eq, @debug.Debug)
+pub fn WriteOptions::equal(Self, Self) -> Bool
+pub fn WriteOptions::from_preflight(PreflightChecks) -> Self
+pub fn WriteOptions::new(max_batch_size? : Int32) -> Self
+pub fn WriteOptions::not_equal(Self, Self) -> Bool
+pub fn WriteOptions::to_repr(Self) -> @debug.Repr
+
 // Type aliases
+pub type AsyncChunkSender = async (Array[Record]) -> Unit raise ChromaError
+
+pub type ChunkProgress = (Int32, Int32) -> Unit
+
+pub type ChunkSender = (Array[Record]) -> Unit raise ChromaError
+
 pub type Embedding = Array[Double]
 
 pub type Metadata = Array[(String, MetadataValue)]

@@ -197,10 +197,45 @@ pub async fn[T : AsyncTransport] ChromaClient::add_async(
   self : ChromaClient[T],
   collection_id : String,
   records : Array[Record],
+  options~ : WriteOptions = WriteOptions::new(),
+  on_chunk~ : ChunkProgress = no_progress,
 ) -> Unit raise ChromaError {
-  validate_records(records)
-  let path = self.collection_path(collection_id) + "/add"
-  ignore(self.send_json_async(Post, path, body=records_to_columns(records)))
+  self.write_chunks_async(
+    collection_id,
+    records,
+    "add",
+    options,
+    reject_duplicate_ids=true,
+    on_chunk~,
+  )
+}
+
+///|
+/// The async half of `write_chunks`: same validation, same chunk sizes, one
+/// request per chunk, each awaited before the next is built.
+///
+/// It does not go through `write_records` because that helper takes a
+/// synchronous sender; the chunk loop is spelled out here so a failure in
+/// chunk `n` still stops chunk `n+1`, which is the property a retry depends
+/// on.
+async fn[T : AsyncTransport] ChromaClient::write_chunks_async(
+  self : ChromaClient[T],
+  collection_id : String,
+  records : Array[Record],
+  endpoint : String,
+  options : WriteOptions,
+  reject_duplicate_ids~ : Bool,
+  on_chunk~ : ChunkProgress = no_progress,
+) -> Unit raise ChromaError {
+  let path = self.collection_path(collection_id) + "/" + endpoint
+  let sent : Ref[Int32] = Ref(0)
+  let total = records.length()
+  let sender : AsyncChunkSender = chunk => {
+    ignore(self.send_json_async(Post, path, body=records_to_columns(chunk)))
+    sent.val = sent.val + chunk.length()
+    on_chunk(sent.val, total)
+  }
+  write_records_async(records, options, reject_duplicate_ids, sender)
 }
 
 ///|
@@ -209,10 +244,17 @@ pub async fn[T : AsyncTransport] ChromaClient::upsert_async(
   self : ChromaClient[T],
   collection_id : String,
   records : Array[Record],
+  options~ : WriteOptions = WriteOptions::new(),
+  on_chunk~ : ChunkProgress = no_progress,
 ) -> Unit raise ChromaError {
-  validate_records(records)
-  let path = self.collection_path(collection_id) + "/upsert"
-  ignore(self.send_json_async(Post, path, body=records_to_columns(records)))
+  self.write_chunks_async(
+    collection_id,
+    records,
+    "upsert",
+    options,
+    reject_duplicate_ids=false,
+    on_chunk~,
+  )
 }
 
 ///|
@@ -229,16 +271,17 @@ pub async fn[T : AsyncTransport] ChromaClient::update_async(
   // document is the normal case rather than an error: a `null` column entry
   // tells Chroma to leave that field alone.
   validate_records(records, require_embedding=false)
+  validate_batch(records, reject_duplicate_ids=false)
   let body : Map[String, Json] = match records_to_columns(records) {
     Json::Object(fields) => fields.copy()
     _ => Map([])
   }
   match filter.where_clause {
-    Some(value) => body["where"] = value
+    Some(value) => body["where"] = normalize_where(value)
     None => ()
   }
   match filter.where_document_clause {
-    Some(value) => body["where_document"] = value
+    Some(value) => body["where_document"] = normalize_where(value)
     None => ()
   }
   let path = self.collection_path(collection_id) + "/update"
