@@ -15,6 +15,9 @@ pub(all) suberror ChromaError {
   Decode(String)
   /// The arguments would be rejected by Chroma; nothing was sent.
   InvalidArgument(String)
+  /// A chunked write stopped partway: `sent` records were accepted and the
+  /// rest of the batch was not sent. Wraps the error that stopped it.
+  PartialFailure(PartialFailure)
 }
 
 ///|
@@ -106,6 +109,7 @@ impl Eq for ChromaError with fn equal(self, other) {
     (Api(a), Api(b)) => a == b
     (Decode(a), Decode(b)) => a == b
     (InvalidArgument(a), InvalidArgument(b)) => a == b
+    (PartialFailure(a), PartialFailure(b)) => a == b
     _ => false
   }
 }
@@ -122,6 +126,13 @@ impl Show for ChromaError with fn output(self, logger) {
     Decode(message) => logger.write_string("decode error: " + message)
     InvalidArgument(message) =>
       logger.write_string("invalid argument: " + message)
+    PartialFailure(failure) =>
+      logger.write_string(
+        "partial write: " +
+        failure.sent.to_string() +
+        " records were stored, the rest were not: " +
+        failure.cause.to_string(),
+      )
   }
 }
 
@@ -147,6 +158,10 @@ pub fn ChromaError::status_code(self : ChromaError) -> Int32? {
   match self {
     Status(code, _) => Some(code)
     Api(error) => Some(error.status)
+    // A partial write is still an answer from the server when the chunk that
+    // failed was; asking the wrapped error keeps "429 mid-batch is retryable"
+    // true for the caller that inspects the outer error.
+    PartialFailure(failure) => failure.cause.status_code()
     _ => None
   }
 }
@@ -194,6 +209,10 @@ pub fn ChromaError::message(self : ChromaError) -> String {
       }
     Decode(text) => text
     InvalidArgument(text) => text
+    PartialFailure(failure) =>
+      failure.sent.to_string() +
+      " records were stored before the write stopped: " +
+      failure.cause.message()
   }
 }
 

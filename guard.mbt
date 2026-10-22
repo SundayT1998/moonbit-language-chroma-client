@@ -136,8 +136,57 @@ pub type ChunkSender = (Array[Record]) -> Unit raise ChromaError
 pub type AsyncChunkSender = async (Array[Record]) -> Unit raise ChromaError
 
 ///|
+/// How far a write got before it was interrupted.
+///
+/// A chunked write can stop in the middle: chunk 3 of 5 is refused and chunks
+/// 4 and 5 are never sent, so the caller is left with a partially written
+/// collection. This is the value that says so: it carries the error *and* the
+/// count of records the server accepted, which is what makes a retry possible
+/// — `sent` is a prefix of the batch, so replaying the batch from `sent` under
+/// `upsert` is safe.
+///
+/// `sent` counts accepted chunks only: it is advanced after a chunk's response
+/// comes back, never when the chunk is handed to the transport, so a chunk that
+/// fails on the way out is *not* counted. Nothing is raised when the whole
+/// batch lands, or when it fails before any request is built (validation
+/// errors are the caller's arguments, not a partial write).
+pub(all) struct PartialFailure {
+  /// Records the server accepted before the failure, from `0` to the batch
+  /// size. Records `[0, sent)` are stored.
+  sent : Int32
+  /// What stopped the write: the failing chunk's error.
+  cause : ChromaError
+}
+
+///|
+/// Two failures are the same when they stopped at the same record for the same
+/// reason; `ChromaError` compares structurally, so this recurses.
+impl Eq for PartialFailure with fn equal(self, other) {
+  self.sent == other.sent && self.cause == other.cause
+}
+
+///|
+/// Turns the error that stopped a chunked write into what the caller sees.
+///
+/// The first chunk is not a partial write — nothing landed, so the error is
+/// returned untouched and callers keep matching on `Api` / `Transport` exactly
+/// as they did before chunking existed. From the second chunk on, the batch has
+/// a stored prefix and that prefix is the whole point of `PartialFailure`.
+fn partial_write(accepted : Int32, error : ChromaError) -> ChromaError {
+  if accepted > 0 {
+    ChromaError::PartialFailure({ sent: accepted, cause: error, })
+  } else {
+    error
+  }
+}
+
+///|
 /// The async counterpart of `write_records`, kept separate because MoonBit
 /// has no way to await inside a synchronous callback.
+///
+/// A chunk that raises after earlier chunks landed is re-raised as
+/// `ChromaError::PartialFailure`; when the very first chunk fails there is
+/// nothing partial about it, so the cause is raised unchanged.
 async fn write_records_async(
   records : Array[Record],
   options : WriteOptions,
@@ -146,8 +195,13 @@ async fn write_records_async(
 ) -> Unit raise ChromaError {
   validate_records(records)
   validate_batch(records, reject_duplicate_ids~)
+  let mut accepted = 0
   for chunk in split_batch(records, options) {
-    send_chunk(chunk)
+    let size = chunk.length()
+    send_chunk(chunk) catch {
+      error => raise partial_write(accepted, error)
+    }
+    accepted = accepted + size
   }
 }
 
@@ -157,7 +211,8 @@ async fn write_records_async(
 /// Two things are guaranteed on the way out: nothing is sent for a batch that
 /// fails validation, and a failure in chunk `n` stops the sequence — the
 /// records after it are not written, which is what makes the caller's retry
-/// (with the same ids) safe under `upsert`.
+/// (with the same ids) safe under `upsert`. When `n > 1`, the failure is
+/// raised as `PartialFailure` carrying the count of records that did land.
 fn write_records(
   records : Array[Record],
   options : WriteOptions,
@@ -166,8 +221,13 @@ fn write_records(
 ) -> Unit raise ChromaError {
   validate_records(records)
   validate_batch(records, reject_duplicate_ids~)
+  let mut accepted = 0
   for chunk in split_batch(records, options) {
-    send_chunk(chunk)
+    let size = chunk.length()
+    send_chunk(chunk) catch {
+      error => raise partial_write(accepted, error)
+    }
+    accepted = accepted + size
   }
 }
 

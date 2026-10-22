@@ -106,10 +106,40 @@ client.add_async(collection.id, records, options~, on_chunk=(sent, total) => {
 
 A batch of 5,000 with `max_batch_size = 500` becomes ten requests, sent in
 order. `on_chunk(500, 5000)`, `on_chunk(1000, 5000)`, … is called only after
-the server accepts a chunk, so when chunk six fails the caller knows the first
-2,500 records are stored and the ids of the failed chunk are the ones to
-retry. `0` means "send it as one request", which is the pre-`WriteOptions`
-behaviour.
+the server accepts a chunk. `0` means "send it as one request", which is the
+pre-`WriteOptions` behaviour.
+
+**A failed chunk reports what landed.** When chunk six is refused, chunk seven
+is never sent, so the collection holds a stored prefix and nothing else. That
+prefix is not something the caller has to reconstruct from `on_chunk` — the
+error carries it:
+
+```moonbit nocheck
+match try_add_chunked(client, records, max_batch_size=500) {
+  err =>
+    match err {
+      PartialFailure(partial) => {
+        // partial.sent == 2500: records [0, 2500) are stored
+        // partial.cause is the server's answer, so its status and
+        // `is_retryable()` are reachable through the outer error too
+        let rest = records[partial.sent:]
+        if partial.cause.is_retryable() {
+          // replaying the tail is safe: upsert on the same ids is idempotent
+          client.upsert(collection.id, rest)
+        }
+      }
+      // nothing landed: a validation error, or the first chunk itself failed
+      other => println(other.message())
+    }
+}
+```
+
+`sent` counts accepted chunks only — it advances after a chunk's response comes
+back, never when the chunk is handed to the transport. So a transport failure
+mid-chunk is not counted as written, and `records[sent:]` is exactly the
+unsent tail. A failure on the *first* chunk is not partial (nothing landed), so
+the plain `Api` / `Transport` / `Decode` error is raised, unchanged from before
+chunking existed.
 
 ## 3. A filter that would delete a collection has to be refused
 
@@ -195,8 +225,8 @@ test that pins the wire format.
 
 ## Where the tests for this live
 
-- `guard_test.mbt` — batch rules, chunking, progress, `where` normalization,
-  query padding.
+- `guard_test.mbt` — batch rules, chunking, progress, partial-failure reporting,
+  `where` normalization, query padding.
 - `scripted_async_wbtest.mbt` — the same rules through the `_async` path,
   which is written separately (an `async fn` cannot call a synchronous callback
   that awaits), so the two halves can drift.
