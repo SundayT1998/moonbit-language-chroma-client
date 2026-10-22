@@ -78,6 +78,25 @@ implementation. The doubles are private to the package (whitebox), so they do
 not widen the public API — use them for anything that has to exercise the
 request the `_async` methods build.
 
+**A `_test.mbt` file is only a test package if some `///|` block in it opens
+with something the package parser recognises** (`test "..."`, `async test`,
+`pkgtype`, `import`, ...). `guard_test.mbt` still starts with a bare doc
+comment block, and when that file gains a second one — a `///` block that
+carries no title — the package falls back to "the whole thing is a program,
+main is missing" and type-checks every test against the *package* instead of
+against `Result`. The error text is a wall of `Constr Type Mismatch(constructor
+Ok)` pointing at every `match` in the file, which reads like a type error in
+the tests and is actually a linkage complaint. If it does not reproduce
+locally, drop the incremental build (`rm -rf _build`) before believing the
+green run: the cached package graph is what the CI run starts from too.
+
+**Assert on error variants through `try_catch`, not `is Err(...)`.**
+`try_catch` (in `client_test.mbt`) and `try_async` (in `scripted_async_wbtest.mbt`)
+turn a raised `ChromaError` into `Result[Unit, ChromaError]`; the test then
+`match`es on it. `error is Err(InvalidArgument(_))` does not work: the
+`Err(...)` is read as a constructor pattern for `ChromaError` itself, and
+`InvalidArgument` is not in scope at that position.
+
 **Live tests** are `chroma_wbtest.mbt` (whitebox: they share the root package
 with the client, so they drive its real `AsyncHttpTransport`). They run
 against a real Chroma server and skip entirely when `CHROMA_ENDPOINT` is

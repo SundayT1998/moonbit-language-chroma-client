@@ -196,11 +196,14 @@ pub fn Filter::with_limit(self : Filter, limit : Int32) -> Filter {
 fn Filter::to_json(self : Filter, include_fields : Include) -> Json {
   let body : Map[String, Json] = Map([])
   match self.where_clause {
-    Some(value) => body["where"] = value
+    // Normalized here rather than at each call site: `get`, `update` and
+    // `delete` all go through this function, so a clause can only be spelled
+    // one way on the wire (see `normalize_where`).
+    Some(value) => body["where"] = normalize_where(value)
     None => ()
   }
   match self.where_document_clause {
-    Some(value) => body["where_document"] = value
+    Some(value) => body["where_document"] = normalize_where(value)
     None => ()
   }
   if self.ids.length() > 0 {
@@ -227,26 +230,70 @@ fn Filter::to_json(self : Filter, include_fields : Include) -> Json {
 ///
 /// Every record must carry either a `document` or an `embedding`, otherwise
 /// Chroma rejects the request.
+/// `options.max_batch_size` splits the batch into several requests; a batch
+/// that fails `validate_batch` is not sent at all. `on_chunk` reports how many
+/// records have landed after each request, so a failure in chunk `n` tells the
+/// caller exactly which prefix of the batch is already stored.
 pub fn[T : Transport] ChromaClient::add(
   self : ChromaClient[T],
   collection_id : String,
   records : Array[Record],
+  options~ : WriteOptions = WriteOptions::new(),
+  on_chunk~ : ChunkProgress = no_progress,
 ) -> Unit raise ChromaError {
-  validate_records(records)
-  let path = self.collection_path(collection_id) + "/add"
-  ignore(self.send_json(Post, path, body=records_to_columns(records)))
+  self.write_chunks(
+    collection_id,
+    records,
+    "add",
+    options,
+    reject_duplicate_ids=true,
+    on_chunk~,
+  )
+}
+
+///|
+/// Posts one write chunk, the sync half of `write_records`.
+fn[T : Transport] ChromaClient::write_chunks(
+  self : ChromaClient[T],
+  collection_id : String,
+  records : Array[Record],
+  endpoint : String,
+  options : WriteOptions,
+  reject_duplicate_ids~ : Bool,
+  on_chunk~ : ChunkProgress = no_progress,
+) -> Unit raise ChromaError {
+  let path = self.collection_path(collection_id) + "/" + endpoint
+  // `sent` lives outside the closure and is only advanced after a chunk has
+  // been accepted, so a raised error leaves it at "what actually landed".
+  let sent : Ref[Int32] = Ref(0)
+  let total = records.length()
+  write_records(records, options, reject_duplicate_ids, chunk => {
+    ignore(self.send_json(Post, path, body=records_to_columns(chunk)))
+    sent.val = sent.val + chunk.length()
+    on_chunk(sent.val, total)
+  })
 }
 
 ///|
 /// Inserts or replaces records by id.
+/// An upsert may name the same id twice: the second write is defined by the
+/// id already existing, so only the vector-width rule of `validate_batch`
+/// applies.
 pub fn[T : Transport] ChromaClient::upsert(
   self : ChromaClient[T],
   collection_id : String,
   records : Array[Record],
+  options~ : WriteOptions = WriteOptions::new(),
+  on_chunk~ : ChunkProgress = no_progress,
 ) -> Unit raise ChromaError {
-  validate_records(records)
-  let path = self.collection_path(collection_id) + "/upsert"
-  ignore(self.send_json(Post, path, body=records_to_columns(records)))
+  self.write_chunks(
+    collection_id,
+    records,
+    "upsert",
+    options,
+    reject_duplicate_ids=false,
+    on_chunk~,
+  )
 }
 
 ///|
@@ -264,16 +311,17 @@ pub fn[T : Transport] ChromaClient::update(
   // accepts `null` in a column to mean "leave this field alone", which is
   // exactly what `records_to_columns` emits.
   validate_records(records, require_embedding=false)
+  validate_batch(records, reject_duplicate_ids=false)
   let body : Map[String, Json] = match records_to_columns(records) {
     Json::Object(fields) => fields.copy()
     _ => Map([])
   }
   match filter.where_clause {
-    Some(value) => body["where"] = value
+    Some(value) => body["where"] = normalize_where(value)
     None => ()
   }
   match filter.where_document_clause {
-    Some(value) => body["where_document"] = value
+    Some(value) => body["where_document"] = normalize_where(value)
     None => ()
   }
   let path = self.collection_path(collection_id) + "/update"
@@ -391,6 +439,27 @@ pub extend Filter with @debug.Debug::{to_repr}
 /// `require_embedding` is `false` for `update`, where omitting a field is how
 /// a caller says "change only what I passed".
 pub fn validate_records(
+  records : Array[Record],
+  require_embedding~ : Bool = true,
+) -> Unit raise ChromaError {
+  validate_records_per_record(records, require_embedding~)
+}
+
+///|
+/// Reports progress of a chunked write, once per request that succeeded.
+///
+/// A caller that writes 5,000 records in chunks of 500 has no way to tell how
+/// far a failure got unless the client says so: `on_chunk` is called after
+/// each slice is accepted by the server, with the number of records written so
+/// far and the batch's total. When a later chunk fails, the count is what has
+/// already landed and the ids of the failed chunk are the ones to retry.
+pub type ChunkProgress = (Int32, Int32) -> Unit
+
+///|
+
+///|
+/// The per-record half of `validate_records`.
+fn validate_records_per_record(
   records : Array[Record],
   require_embedding~ : Bool = true,
 ) -> Unit raise ChromaError {

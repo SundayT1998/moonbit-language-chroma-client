@@ -256,8 +256,10 @@ test "a query flattens the per-query nesting" {
   assert_eq(result.documents, [Some("alpha"), Some("beta")])
   assert_eq(result.distances, [Some(0.1), Some(0.2)])
   assert_eq(result.metadatas, [[("tag", MString("x"))], [("tag", MString("y"))]])
-  // embeddings were not requested, so the field is absent from the response
-  assert_eq(result.embeddings, [])
+  // embeddings were not requested, so the field is absent from the response;
+  // the column is still padded to one cell per id, so reading it by index
+  // alongside `ids` stays in bounds
+  assert_eq(result.embeddings, [None, None])
   let body = @json.parse(transport.last_request().unwrap().body.unwrap())
   assert_eq(required_array(body, "query_embeddings").length(), 1)
   assert_eq(required_array(body, "include").length(), 3)

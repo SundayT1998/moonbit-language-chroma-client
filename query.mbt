@@ -100,7 +100,7 @@ pub fn QueryResult::from_query_json(json : Json) -> QueryResult {
   let embeddings = embedding_array(
     first_row(optional_array(json, "embeddings")),
   )
-  { ids, documents, embeddings, metadatas, distances, }
+  pad_query_result({ ids, documents, embeddings, metadatas, distances, })
 }
 
 ///|
@@ -274,11 +274,11 @@ pub fn validate_n_results(n_results : Int32) -> Unit raise ChromaError {
 /// set is `get`'s job, so those two are dropped rather than forwarded.
 fn append_filter(body : Map[String, Json], filter : Filter) -> Unit {
   match filter.where_clause {
-    Some(value) => body["where"] = value
+    Some(value) => body["where"] = normalize_where(value)
     None => ()
   }
   match filter.where_document_clause {
-    Some(value) => body["where_document"] = value
+    Some(value) => body["where_document"] = normalize_where(value)
     None => ()
   }
   if filter.ids.length() > 0 {

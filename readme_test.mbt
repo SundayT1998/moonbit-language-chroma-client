@@ -262,3 +262,23 @@ test "readme examples are covered by a test attribute" {
   let _ = with_vector
   let _ = with_metadata
 }
+
+///|
+/// The chunked-write example from `docs/protocol-constraints.md`.
+///
+/// `preflight` is a synchronous call and `add_async` is not, so the two cannot
+/// share one client instance: an `AsyncTransport` implements `send_async` only
+/// and a `Transport` implements `send` only. The snippet in the doc is the
+/// synchronous path end to end; this one pins the async path after it.
+async fn _write_in_chunks_example() -> Unit raise @chroma-client.ChromaError {
+  let client = @chroma-client.ChromaClient::new(
+    @chroma-client.AsyncHttpTransport::new(),
+  )
+  let collection = client.get_or_create_collection_async("notes")
+  let records : Array[@chroma-client.Record] = []
+  // 0 means "one request"; a caller that knows the server's limit passes it
+  let options = @chroma-client.WriteOptions::new(max_batch_size=500)
+  client.add_async(collection.id, records, options~, on_chunk=(sent, total) => {
+    println(sent.to_string() + "/" + total.to_string() + " written")
+  })
+}

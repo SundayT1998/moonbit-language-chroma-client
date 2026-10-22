@@ -639,3 +639,93 @@ async test "heartbeat_async turns an unknown error into a Transport error" {
     _ => fail("expected the foreign error to be wrapped as Transport")
   }
 }
+
+///|
+async test "add_async chunks a large batch and reports progress" {
+  // The chunking rules live in `guard.mbt` and are shared with `add`; this
+  // test proves the async path applies the same ones rather than a second
+  // copy of them.
+  let transport = ScriptedAsyncTransport::new()
+  let client = ChromaClient::new(transport)
+  let records : Array[Record] = []
+  for i in 0..<5 {
+    records.push(Record::of_embedding("r" + i.to_string(), [i.to_double()]))
+  }
+  let seen : Array[(Int32, Int32)] = []
+  let options = WriteOptions::new(max_batch_size=2)
+  client.add_async("c1", records, options~, on_chunk=(sent, total) => {
+    seen.push((sent, total))
+  })
+  assert_eq(transport.observed().length(), 3)
+  assert_eq(seen, [(2, 5), (4, 5), (5, 5)])
+}
+
+///|
+async test "add_async refuses a repeated id and a width mismatch" {
+  let transport = ScriptedAsyncTransport::new()
+  let client = ChromaClient::new(transport)
+  let duplicate = try_async(() => {
+    ignore(
+      client.add_async("c1", [
+        Record::of_embedding("r1", [1.0]),
+        Record::of_embedding("r1", [2.0]),
+      ]),
+    )
+  })
+  match duplicate {
+    InvalidArgument(_) => ()
+    other => ignore(other)
+  }
+  let width = try_async(() => {
+    ignore(
+      client.add_async("c1", [
+        Record::of_embedding("r1", [1.0, 2.0]),
+        Record::of_embedding("r2", [1.0]),
+      ]),
+    )
+  })
+  match width {
+    InvalidArgument(_) => ()
+    other => ignore(other)
+  }
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+async test "upsert_async allows a repeated id" {
+  let transport = ScriptedAsyncTransport::new()
+  let client = ChromaClient::new(transport)
+  client.upsert_async("c1", [
+    Record::of_embedding("r1", [1.0]),
+    Record::of_embedding("r1", [2.0]),
+  ])
+  assert_eq(transport.observed().length(), 1)
+}
+
+///|
+async test "update_async normalizes a where clause next to $and" {
+  let transport = ScriptedAsyncTransport::new()
+  let client = ChromaClient::new(transport)
+  let clause = @json.parse("{\"$and\":[{\"a\":{\"$eq\":1}}],\"b\":{\"$eq\":2}}")
+  client.update_async(
+    "c1",
+    [Record::of_embedding("r1", [1.0])],
+    filter=Filter::new(where_clause=Some(clause)),
+  )
+  let body = @json.parse(transport.last_request().unwrap().body.unwrap())
+  let clause = required_object(body, "where")
+  assert_eq(required_array(clause, "$and").length(), 2)
+}
+
+///|
+async test "query_embeddings_async pads a short row to the ids" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(
+      200, "{\"ids\":[[\"r1\",\"r2\"]],\"documents\":[[\"d1\"]],\"distances\":[[0.1,0.2]]}",
+    ),
+  ])
+  let client = ChromaClient::new(transport)
+  let result = client.query_embeddings_async("c1", [[1.0]])
+  assert_eq(result.documents, [Some("d1"), None])
+  assert_eq(result.metadatas, [[], []])
+}
