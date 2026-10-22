@@ -577,7 +577,10 @@ The checks are exposed as `validate_records`, `validate_batch`,
 Batches are also bounded by the server: `WriteOptions::from_preflight` turns
 the `max_batch_size` a server advertises into a chunk size, and `add` /
 `upsert` then send that many records per request, reporting progress through
-`on_chunk`. See
+`on_chunk`. A chunk that fails after an earlier one succeeded raises
+`ChromaError::PartialFailure`: `partial.sent` is how many records are stored and
+`partial.cause` is the error that stopped the write, so the tail
+`records[partial.sent:]` is what a retry re-sends. See
 [`docs/protocol-constraints.md`](docs/protocol-constraints.md#2-three-constraints-a-single-record-cannot-show)
 for the whole story.
 

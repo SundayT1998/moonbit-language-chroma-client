@@ -98,6 +98,7 @@ pub(all) suberror ChromaError {
   Api(ApiError)
   Decode(String)
   InvalidArgument(String)
+  PartialFailure(PartialFailure)
 }
 pub fn ChromaError::equal(Self, Self) -> Bool
 pub fn ChromaError::is_retryable(Self) -> Bool
@@ -291,6 +292,11 @@ pub fn Method::not_equal(Self, Self) -> Bool
 pub fn Method::output(Self, &Logger) -> Unit
 pub fn Method::to_repr(Self) -> @debug.Repr
 pub fn Method::to_string(Self) -> String
+
+pub(all) struct PartialFailure {
+  sent : Int32
+  cause : ChromaError
+}
 
 pub(all) struct PreflightChecks {
   max_batch_size : Int32?

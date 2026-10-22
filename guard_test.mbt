@@ -275,3 +275,117 @@ test "a query result with no rows at all keeps its columns empty" {
   assert_eq(result.documents.length(), 0)
   assert_eq(result.metadatas.length(), 0)
 }
+
+///|
+test "a failed chunk after a stored prefix raises PartialFailure with the count" {
+  // chunk 1 (records 0-1) is accepted, chunk 2 (records 2-3) is refused:
+  // the caller must be able to tell that two records already landed.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+    @chroma-client.Response::json(
+      429, "{\"error\":\"RateLimitError\",\"message\":\"slow down\"}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let records : Array[@chroma-client.Record] = []
+  for i in 0..<6 {
+    records.push(
+      @chroma-client.Record::of_embedding("r" + i.to_string(), [i.to_double()]),
+    )
+  }
+  let failure = try_catch(() => {
+    ignore(
+      client.add(
+        "c1",
+        records,
+        options=@chroma-client.WriteOptions::new(max_batch_size=2),
+      ),
+    )
+  })
+  match failure {
+    PartialFailure(partial) => {
+      assert_eq(partial.sent, 2)
+      // the cause is the server's answer, not a flattened string
+      assert_eq(partial.cause.status_code(), Some(429))
+      assert_true(partial.cause.is_retryable())
+    }
+    other => fail("expected a partial failure, got " + other.to_string())
+  }
+  // six records, two stored: a retry sends the four from index 2 on
+  assert_eq(records.length() - 2, 4)
+}
+
+///|
+test "a first-chunk failure is not partial, so the error stays unchanged" {
+  // nothing landed, so there is no prefix to report and `add` keeps raising
+  // the plain error earlier versions raised.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let error = try_catch(() => {
+    ignore(
+      client.add(
+        "c1",
+        [
+          @chroma-client.Record::of_embedding("r1", [1.0]),
+          @chroma-client.Record::of_embedding("r2", [2.0]),
+        ],
+        options=@chroma-client.WriteOptions::new(max_batch_size=1),
+      ),
+    )
+  })
+  assert_true(error is Api(api) && api.status == 500)
+}
+
+///|
+test "a rejection before the first request is not a partial write" {
+  // validation happens before any chunk is built: a batch with a repeated id
+  // must not be reported as "0 of N stored" but as the argument error it is.
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let error = try_catch(() => {
+    ignore(
+      client.add(
+        "c1",
+        [
+          @chroma-client.Record::of_embedding("r1", [1.0]),
+          @chroma-client.Record::of_embedding("r1", [2.0]),
+        ],
+        options=@chroma-client.WriteOptions::new(max_batch_size=1),
+      ),
+    )
+  })
+  assert_true(error is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "a partial failure is retryable exactly when its cause is, and says so" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+    @chroma-client.Response::json(
+      400, "{\"error\":\"InvalidArgumentError\",\"message\":\"bad vector\"}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let error = try_catch(() => {
+    ignore(
+      client.upsert(
+        "c1",
+        [
+          @chroma-client.Record::of_embedding("r1", [1.0]),
+          @chroma-client.Record::of_embedding("r2", [2.0]),
+        ],
+        options=@chroma-client.WriteOptions::new(max_batch_size=1),
+      ),
+    )
+  })
+  // a 400 mid-batch is deterministic: the outer error must not read as retryable
+  assert_eq(error.status_code(), Some(400))
+  assert_true(!error.is_retryable())
+  // the message names how far the write got, and why it stopped
+  assert_true(error.message().contains("1 records were stored"))
+  assert_true(error.message().contains("bad vector"))
+  assert_true(error.to_string().contains("partial write"))
+}

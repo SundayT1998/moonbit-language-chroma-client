@@ -125,8 +125,10 @@ Some behaviour is not an endpoint but still has to be right:
 - **Batch size** — a write larger than the server's `max_batch_size` is sent in
   chunks when the caller passes the size through `WriteOptions`,
   `WriteOptions::from_preflight` takes it from `GET /pre-flight-checks`, and
-  `on_chunk` reports what has landed after each accepted chunk. Off by
-  default, which keeps the old one-request behaviour.
+  `on_chunk` reports what has landed after each accepted chunk. A chunk that
+  fails after an earlier one succeeded raises `ChromaError::PartialFailure`,
+  whose `sent` is the stored prefix a retry resumes from. Off by default,
+  which keeps the old one-request behaviour.
 - **`where` spelling** — a plain key sitting next to `$and` / `$or` is folded
   into that operator's operand list (`normalize_where`) before it is sent, so
   `{"$and": [..], "b": ..}` cannot be silently read as `$and` alone.

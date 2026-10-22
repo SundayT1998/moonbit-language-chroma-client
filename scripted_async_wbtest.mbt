@@ -661,6 +661,61 @@ async test "add_async chunks a large batch and reports progress" {
 }
 
 ///|
+async test "a failure in a later chunk reports how much of the batch landed" {
+  // The sync path is tested in `guard_test.mbt`; this pins that the async
+  // loop advances `accepted` the same way, because a second chunk that fails
+  // must not read as "nothing was written".
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{}"),
+    Response::json(
+      429, "{\"error\":\"RateLimitError\",\"message\":\"slow down\"}",
+    ),
+  ])
+  let client = ChromaClient::new(transport)
+  let records : Array[Record] = []
+  for i in 0..<6 {
+    records.push(Record::of_embedding("r" + i.to_string(), [i.to_double()]))
+  }
+  let error = try_async(() => {
+    ignore(
+      client.add_async(
+        "c1",
+        records,
+        options=WriteOptions::new(max_batch_size=2),
+      ),
+    )
+  })
+  match error {
+    PartialFailure(partial) => {
+      assert_eq(partial.sent, 2)
+      assert_eq(partial.cause.status_code(), Some(429))
+      assert_true(partial.cause.is_retryable())
+    }
+    other => fail("expected a partial failure, got " + other.to_string())
+  }
+  // two requests only: the accepted chunk and the refused one
+  assert_eq(transport.observed().length(), 2)
+}
+
+///|
+async test "a first-chunk failure on the async path stays the plain error" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(500, "{\"error\":\"InternalError\"}"),
+  ])
+  let client = ChromaClient::new(transport)
+  let error = try_async(() => {
+    ignore(
+      client.upsert_async(
+        "c1",
+        [Record::of_embedding("r1", [1.0])],
+        options=WriteOptions::new(max_batch_size=1),
+      ),
+    )
+  })
+  assert_true(error is Api(api) && api.status == 500)
+}
+
+///|
 async test "add_async refuses a repeated id and a width mismatch" {
   let transport = ScriptedAsyncTransport::new()
   let client = ChromaClient::new(transport)
