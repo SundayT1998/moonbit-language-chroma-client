@@ -12,21 +12,18 @@ RUN apt-get update \
         protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 
-# MoonBit 工具链版本。固定版本号是为了让镜像可复现，但要注意上游只长期
-# 保留 `latest` 与 `nightly` 的产物：按版本号取
-# /binaries/<version>/moonbit-linux-x86_64.tar.gz 会 404/403（0.1.20261016 已经如此），
-# 而这两个别名的地址一直可下载。默认走 latest；要复现旧镜像就改成 nightly。
-ARG MOONBIT_VERSION=latest
-
-# 安装脚本内部把下载域名写死成 cli.moonbitlang.com，不看任何自定义域名的环境变量：
-# cli.moonbitlang.cn 上的 install/unix.sh 与 .com 那份字节相同，只是 302 跳回 .com。
-# 之前这里设的 MOONBIT_CLI=https://cli.moonbitlang.cn 因此从未生效；真正的失败原因是
-# 固定版本号取不到产物，跟域名无关。
+# 工具链的版本不在这里决定，由 scripts/moon-version.sh 钉住，安装脚本负责核对：
+# 上游只保留 `latest` 与 `nightly` 的产物，按版本号取 binaries/<version>/... 会 403。
 #
-# 版本通过脚本的第一个位置参数传入（脚本里的 MOONBIT_INSTALL_VERSION 也认，
-# 但显式传参更好读）。安装完成后用 `moon version --all` 把实际装到的版本打进层
-# 日志里，这样镜像里到底是哪一版一查日志就知道，不用猜。
-RUN curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- "${MOONBIT_VERSION}"
+# 之前这里直接 `curl ... | bash -s -- latest` 装完就完事，结果 Prepare 阶段挂在
+# `Failed to download core from cores/core-latest.tar.gz` 上：一次 TLS 抖动
+# (curl 35, unexpected eof) 就整层失败，重试要等整条流水线重跑。
+# 现在走仓库里的 scripts/install-moonbit.sh —— 与 GitHub Actions、本地开发同一份
+# 脚本，下载带重试，装完再核对是不是 scripts/moon-version.sh 那一版。
+# 两个脚本由 .cnb.yml 的 `by` 拷进构建上下文，所以 COPY 得到。
+COPY scripts/install-moonbit.sh scripts/moon-version.sh /opt/moonbit-install/
+
+RUN sh /opt/moonbit-install/install-moonbit.sh
 
 ENV PATH="/root/.moon/bin:${PATH}"
 

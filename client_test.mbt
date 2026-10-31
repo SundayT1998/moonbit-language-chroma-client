@@ -689,9 +689,7 @@ test "peek posts a bounded limit and decodes a flat result" {
   let body = @json.parse(transport.last_request().unwrap().body.unwrap())
   assert_eq(
     body,
-    @json.parse(
-      "{\"limit\":2,\"include\":[\"documents\",\"metadatas\",\"distances\"]}",
-    ),
+    @json.parse("{\"limit\":2,\"include\":[\"documents\",\"metadatas\"]}"),
   )
 }
 
@@ -709,15 +707,27 @@ test "peek clamps out-of-range limits" {
   let second = @json.parse(observed[1].body.unwrap())
   assert_eq(
     first,
-    @json.parse(
-      "{\"limit\":1,\"include\":[\"documents\",\"metadatas\",\"distances\"]}",
-    ),
+    @json.parse("{\"limit\":1,\"include\":[\"documents\",\"metadatas\"]}"),
   )
   assert_eq(
     second,
-    @json.parse(
-      "{\"limit\":100,\"include\":[\"documents\",\"metadatas\",\"distances\"]}",
-    ),
+    @json.parse("{\"limit\":100,\"include\":[\"documents\",\"metadatas\"]}"),
+  )
+}
+
+///|
+test "get defaults to get_default and never sends distances" {
+  // `POST /get` is not a ranked search: Chroma rejects a get that asks for
+  // `distances` ("distances are not supported in get"), so the default has to
+  // be `Include::get_default()`. The query default is the wrong one here.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[\"r1\"]}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  assert_eq(client.get("c1").ids, ["r1"])
+  assert_eq(
+    @json.parse(transport.last_request().unwrap().body.unwrap()),
+    @json.parse("{\"include\":[\"documents\",\"metadatas\"]}"),
   )
 }
 
@@ -736,7 +746,7 @@ test "get pages with a limit and an offset independently" {
   assert_eq(
     body,
     @json.parse(
-      "{\"limit\":100,\"offset\":200,\"include\":[\"documents\",\"metadatas\",\"distances\"]}",
+      "{\"limit\":100,\"offset\":200,\"include\":[\"documents\",\"metadatas\"]}",
     ),
   )
 }

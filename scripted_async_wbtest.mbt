@@ -784,3 +784,23 @@ async test "query_embeddings_async pads a short row to the ids" {
   assert_eq(result.documents, [Some("d1"), None])
   assert_eq(result.metadatas, [[], []])
 }
+
+///|
+async test "get_async and peek_async default to get_default, not distances" {
+  // Both post to `POST /get`, which Chroma refuses when the body carries
+  // `distances`; the query default would send exactly that.
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{\"ids\":[\"r1\"]}"),
+    Response::json(200, "{\"ids\":[\"r1\"]}"),
+  ])
+  let client = ChromaClient::new(transport)
+  ignore(client.get_async("c1"))
+  ignore(client.peek_async("c1", limit=2))
+  let observed = transport.observed()
+  let expected = @json.parse("{\"include\":[\"documents\",\"metadatas\"]}")
+  assert_eq(@json.parse(observed[0].body.unwrap()), expected)
+  assert_eq(
+    @json.parse(observed[1].body.unwrap()),
+    @json.parse("{\"limit\":2,\"include\":[\"documents\",\"metadatas\"]}"),
+  )
+}

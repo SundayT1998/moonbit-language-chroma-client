@@ -132,6 +132,12 @@ default, and the same one chroma-go documents. `Include::get_default()` is the
 `get` default (documents and metadata; a get has no distances to report),
 `Include::all()` adds embeddings, and `Include::ids_only()` returns just ids.
 
+The two defaults are not interchangeable: `get`, `get_async` and `peek` all
+post to `POST /get`, which Chroma rejects when the body asks for `distances`
+(`distances are not supported in get`). They therefore default to
+`Include::get_default()`; only `query_embeddings` defaults to
+`Include::default()`.
+
 ## Filtering
 
 `Filter` carries Chroma's `where` / `where_document` clauses plus the record
@@ -362,10 +368,10 @@ fn count_and_preview(
 `limit` and `include` and nothing else, so it cannot take a `where` clause —
 use `get_async(collection_id, filter=...)` for that. `limit` defaults to `10`
 and is clamped to `PEEK_LIMIT` (`1..=100`) so a preview can never turn into a
-full scan. `include_fields` defaults to `Include::default()` — the query
-default, documents + metadata + distances — not `Include::get_default()`;
-`peek` is a page of a result set, not a ranked search, so pass
-`include_fields=Include::get_default()` when you do not want distances.
+full scan. `include_fields` defaults to `Include::get_default()` — documents
+and metadata, the same default as `get`, because `peek` posts to `POST /get`
+and Chroma rejects that endpoint when it carries `distances`. Pass
+`include_fields=Include::all()` when you want the vectors too.
 
 ## Renaming and re-tagging a collection
 
@@ -416,7 +422,9 @@ async fn page(
 
 `get` takes `include_fields`; it defaults to documents and metadata
 (`Include::get_default()`), while `Include::default()` — documents, metadata
-and distances — is the query default, matching chroma-go.
+and distances — is the query default, matching chroma-go. A `get` never sends
+`distances` unless you pass `Include::default()` or `Include::all()` yourself,
+and Chroma will then answer with an error.
 
 `query_embeddings` accepts `n_results` and rejects values `<= 0` the same way.
 A query carries `where`, `where_document` and `ids` (`Filter::new(ids=[...])`
@@ -703,9 +711,12 @@ Behaviour that was aligned deliberately:
 - **`limit` and `offset` are independent.** The `offset < limit` rule this
   client used to enforce is gone: chroma-go pages with
   `WithLimit(100), WithOffset(200)`.
-- **`include` is per call.** `get` sends `Include::get_default()` (documents and
-  metadata) unless told otherwise, and a query sends `Include::default()`
-  (documents, metadata, distances) — the defaults chroma-go documents.
+- **`include` is per call.** `get`, `get_async` and `peek` send
+  `Include::get_default()` (documents and metadata) unless told otherwise, and
+  a query sends `Include::default()` (documents, metadata, distances) — the
+  defaults chroma-go documents. `POST /get` cannot carry `distances`
+  (`distances are not supported in get`), so the query default would be a bug
+  there.
 - **A query takes `ids`.** `Filter::new(ids=[...])` restricts a query to known
   records, like `WithIDs`; `limit` / `offset` are still dropped there, because
   a query has no paging in Chroma.
