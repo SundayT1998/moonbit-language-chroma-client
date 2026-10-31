@@ -394,7 +394,10 @@ fn delete_body(filter : Filter) -> Json raise ChromaError {
 /// empty.
 ///
 /// Mirrors chroma-go's `Collection.Get`: `include_fields` decides which
-/// columns come back (documents and metadata by default), and `limit` /
+/// columns come back and defaults to `Include::get_default()` (documents and
+/// metadata). It is deliberately not `Include::default()`, the query default:
+/// that one asks for `distances`, and Chroma rejects `POST /get` carrying them
+/// (`distances are not supported in get`). `limit` /
 /// `offset` page a result set. The two are independent — chroma-go's own
 /// example pages with `WithLimit(100), WithOffset(200)`, an offset past the
 /// page size — so neither is clamped against the other.
@@ -402,7 +405,7 @@ pub fn[T : Transport] ChromaClient::get(
   self : ChromaClient[T],
   collection_id : String,
   filter~ : Filter = Filter::new(),
-  include_fields~ : Include = Include::default(),
+  include_fields~ : Include = Include::get_default(),
 ) -> QueryResult raise ChromaError {
   validate_paging(filter.limit, filter.offset)
   let body = filter.to_json(include_fields)

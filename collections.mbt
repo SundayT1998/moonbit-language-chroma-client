@@ -210,9 +210,9 @@ pub fn[T : Transport] ChromaClient::count(
 ///
 /// `limit` defaults to 10 and is clamped to `PEEK_LIMIT` (1..=100) on the way
 /// out, so a stray large value cannot turn a preview into a full scan of the
-/// collection. `include_fields` defaults to `Include::default()`, the query
-/// default (documents, metadata, distances) — `get` uses
-/// `Include::get_default()` instead, because a get has nothing to rank.
+/// collection. `include_fields` defaults to `Include::get_default()`
+/// (documents and metadata), the same default as `get`: `peek` posts to
+/// `POST /get`, and Chroma rejects that endpoint when it carries `distances`.
 ///
 /// It is a `get` with one page and no filter: `POST /get` gets a `limit` and
 /// an `include`, nothing else, so there is no `where` clause to pass. Use
@@ -221,7 +221,7 @@ pub fn[T : Transport] ChromaClient::peek(
   self : ChromaClient[T],
   collection_id : String,
   limit~ : Int32 = 10,
-  include_fields~ : Include = Include::default(),
+  include_fields~ : Include = Include::get_default(),
 ) -> QueryResult raise ChromaError {
   let body = peek_body(limit, include_fields)
   let path = self.collection_path(collection_id) + "/get"

@@ -14,8 +14,9 @@ pub(all) struct Include {
 /// Default include set for a query: documents, metadata and distances, no
 /// vectors.
 ///
-/// This is chroma-go's documented default for `Collection.Query`. `get` wants
-/// documents and metadata only, which is what `Include::get_default()` is for.
+/// This is chroma-go's documented default for `Collection.Query`. `get` takes
+/// `Include::get_default()` instead: `POST /get` is not a ranked search, so a
+/// `distances` column there is only something for the server to reject.
 pub fn Include::default() -> Include {
   { documents: true, embeddings: false, metadatas: true, distances: true, }
 }
@@ -23,8 +24,11 @@ pub fn Include::default() -> Include {
 ///|
 /// Default include set for a `get`: documents and metadata, no distances.
 ///
-/// A `get` has no distances to report, so asking for them would only add a
-/// column the server has nothing to fill.
+/// A `get` has no distances to report, so asking for them only adds a column
+/// the server has nothing to fill — Chroma answers `POST /get` carrying
+/// `distances` with an error (`distances are not supported in get`), which is
+/// why `get`, `get_async` and `peek` all default to this set and not to
+/// `Include::default()`.
 pub fn Include::get_default() -> Include {
   { documents: true, embeddings: false, metadatas: true, distances: false, }
 }

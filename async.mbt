@@ -304,11 +304,15 @@ pub async fn[T : AsyncTransport] ChromaClient::delete_async(
 ///|
 /// Fetches records by filter, or the whole collection when the filter is
 /// empty.
+///
+/// The async counterpart of `get`: `include_fields` defaults to
+/// `Include::get_default()` (documents and metadata), not to the query default,
+/// because Chroma rejects a `POST /get` that carries `distances`.
 pub async fn[T : AsyncTransport] ChromaClient::get_async(
   self : ChromaClient[T],
   collection_id : String,
   filter~ : Filter = Filter::new(),
-  include_fields~ : Include = Include::default(),
+  include_fields~ : Include = Include::get_default(),
 ) -> QueryResult raise ChromaError {
   validate_limit_offset(filter.limit, filter.offset)
   let path = self.collection_path(collection_id) + "/get"
@@ -345,12 +349,13 @@ pub async fn[T : AsyncTransport] ChromaClient::query_embeddings_async(
 ///
 /// The async counterpart of `peek`: same body, same clamp, same defaults —
 /// `limit` is clamped to `PEEK_LIMIT` (1..=100) and `include_fields` defaults
-/// to `Include::default()`. See `peek` for why there is no `where` clause.
+/// to `Include::get_default()` (documents and metadata). See `peek` for why
+/// there is no `where` clause.
 pub async fn[T : AsyncTransport] ChromaClient::peek_async(
   self : ChromaClient[T],
   collection_id : String,
   limit~ : Int32 = 10,
-  include_fields~ : Include = Include::default(),
+  include_fields~ : Include = Include::get_default(),
 ) -> QueryResult raise ChromaError {
   let body = peek_body(limit, include_fields)
   let path = self.collection_path(collection_id) + "/get"

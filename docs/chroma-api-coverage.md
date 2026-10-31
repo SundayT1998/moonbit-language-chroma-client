@@ -69,7 +69,7 @@ sent differs per endpoint, always because the server would reject the rest:
 | `query_embeddings` | ✅ | ✅ | ✅ | ❌ (use `n_results`) | ✅ (`Include::default()`) |
 | `update` | — | ✅ | ✅ | — | — |
 | `delete` | ✅ | ✅ | ✅ | `limit` only, and only with a clause | — |
-| `peek` | ❌ | ❌ | ❌ | `limit`, clamped to `PEEK_LIMIT` | ✅ |
+| `peek` | ❌ | ❌ | ❌ | `limit`, clamped to `PEEK_LIMIT` | ✅ (`Include::get_default()`) |
 
 ## Not covered
 

@@ -76,7 +76,10 @@ because `MemoryTransport` cannot drive the `_async` methods: those take an
 `AsyncTransport`, and an `async` call cannot be made from a synchronous
 implementation. The doubles are private to the package (whitebox), so they do
 not widen the public API — use them for anything that has to exercise the
-request the `_async` methods build.
+request the `_async` methods build. `FailingTransport` (the synchronous double
+that raises, which `MemoryTransport` cannot do) is declared in
+`scripted_transport_wbtest.mbt` as well; `transport_doubles_wbtest.mbt` only
+tests it.
 
 **A `_test.mbt` file is only a test package if some `///|` block in it opens
 with something the package parser recognises** (`test "..."`, `async test`,
