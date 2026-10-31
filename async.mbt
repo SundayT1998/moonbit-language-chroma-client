@@ -272,17 +272,15 @@ pub async fn[T : AsyncTransport] ChromaClient::update_async(
   // tells Chroma to leave that field alone.
   validate_records(records, require_embedding=false)
   validate_batch(records, reject_duplicate_ids=false)
+  // Same body as `update`: records plus the clauses that pick them, with no
+  // `include` / `offset` — a write returns nothing and pages nothing.
   let body : Map[String, Json] = match records_to_columns(records) {
     Json::Object(fields) => fields.copy()
     _ => Map([])
   }
-  match filter.where_clause {
-    Some(value) => body["where"] = normalize_where(value)
-    None => ()
-  }
-  match filter.where_document_clause {
-    Some(value) => body["where_document"] = normalize_where(value)
-    None => ()
+  for entry in update_clauses(filter) {
+    let (key, value) = entry
+    body[key] = value
   }
   let path = self.collection_path(collection_id) + "/update"
   ignore(self.send_json_async(Post, path, body=Json::object(body)))

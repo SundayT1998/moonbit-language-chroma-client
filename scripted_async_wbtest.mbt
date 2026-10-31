@@ -438,6 +438,31 @@ async test "update_async and delete_async forward every filter clause" {
 }
 
 ///|
+async test "update_async and delete_async send no include and no offset" {
+  // The write endpoints return nothing, so an `include` array there is a field
+  // the server can only reject, and no write endpoint pages. The `where` clause
+  // is the part the two bodies share with `get`, and it stays.
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{}"),
+    Response::json(200, "{}"),
+  ])
+  let client = ChromaClient::new(transport)
+  let filter = Filter::new(
+    where_clause=Some(@json.parse("{\"topic\":\"ai\"}")),
+    limit=Some(2),
+    offset=Some(4),
+  )
+  client.update_async("c1", [Record::of_embedding("a", [1.0])], filter~)
+  client.delete_async("c1", filter~)
+  for request in transport.observed() {
+    let body = request.body.unwrap()
+    assert_true(!body.contains("\"include\""))
+    assert_true(!body.contains("\"offset\""))
+    assert_true(body.contains("\"where\""))
+  }
+}
+
+///|
 async test "delete_async refuses a filter with nothing to match on" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{}"),

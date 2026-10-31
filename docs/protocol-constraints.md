@@ -91,13 +91,16 @@ from the caller, and `WriteOptions::from_preflight` is what turns the server's
 answer into the chunk size:
 
 ```moonbit nocheck
-// synchronous client: ask the server, then write with what it said
-let options = WriteOptions::from_preflight(client.preflight())  // 0 when unknown
+// synchronous client: ask the server, then write with what it said.
+// `preflight` is synchronous, so it belongs to a `Transport` client.
+let options = WriteOptions::from_preflight(client.preflight()) // 0 when unknown
 client.add(collection.id, records, options~, on_chunk=(sent, total) => {
   println("\{sent}/\{total} written")
 })
 
-// async client: `preflight` is synchronous, so pass the size you know
+// async client: `preflight` is a synchronous call and `add_async` is not, so a
+// client over an `AsyncTransport` cannot make both. Pass the size you know, or
+// keep a second client over a synchronous `Transport` just for the preflight.
 let options = WriteOptions::new(max_batch_size=500)
 client.add_async(collection.id, records, options~, on_chunk=(sent, total) => {
   println("\{sent}/\{total} written")
@@ -116,9 +119,10 @@ error carries it:
 
 ```moonbit nocheck
 match try_add_chunked(client, records, max_batch_size=500) {
-  err =>
+  Ok(_) => ()
+  Err(err) =>
     match err {
-      PartialFailure(partial) => {
+      @chroma-client.PartialFailure(partial) => {
         // partial.sent == 2500: records [0, 2500) are stored
         // partial.cause is the server's answer, so its status and
         // `is_retryable()` are reachable through the outer error too
@@ -178,11 +182,17 @@ meant:
 {"$and": [{"tag": {"$eq": "a"}}, {"size": {"$gt": 1}}]}
 ```
 
-It is applied inside `Filter::to_json` and in `update`, which build every
-`where` / `where_document` this client sends — `get`, `query_embeddings`,
-`update` and `delete` all go through one of them, so there is no path where an
-unnormalized clause can escape. A clause with no operator at the top level is
-returned unchanged; nothing is rewritten that is already unambiguous.
+It is applied inside `filter_clauses` (`records.mbt`), which every write-side
+`where` / `where_document` this client sends goes through — `get`,
+`update` and `delete` share it, and `query_embeddings` normalizes the same two
+fields in `append_filter` (`query.mbt`) before it is sent. There is no path
+where an unnormalized clause can escape. A clause with no operator at the top
+level is returned unchanged; nothing is rewritten that is already unambiguous.
+
+The two write bodies are built separately from the read one on purpose:
+`delete` and `update` never carry `include` (it selects which *columns come
+back*, and a write returns nothing) and never carry `offset` (no write endpoint
+pages).
 
 ## 5. A query result is columnar *twice*
 

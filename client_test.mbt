@@ -871,6 +871,63 @@ test "update sends null for fields it does not change" {
 }
 
 ///|
+test "update and delete never send include or offset" {
+  // `include` selects which columns come back and `offset` pages a result
+  // set; neither means anything on a write endpoint. Sending them anyway was
+  // the old behaviour — a `where` was the only thing the two bodies shared with
+  // `get` — so this pins the write bodies as clauses-only.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let filter = @chroma-client.Filter::new(
+    where_clause=Some(@chroma-client.where_eq("k", MString("v"))),
+    limit=Some(5),
+    offset=Some(10),
+  )
+  client.update(
+    "c1",
+    [@chroma-client.Record::of_embedding("r1", [1.0])],
+    filter~,
+  )
+  client.delete("c1", filter~)
+  for request in transport.observed() {
+    let body = @json.parse(request.body.unwrap())
+    assert_true(!has_field(body, "include"))
+    assert_true(!has_field(body, "offset"))
+    // The clause that does belong on a write is still there, normalized.
+    assert_eq(
+      required_object(body, "where"),
+      @chroma-client.where_eq("k", MString("v")),
+    )
+  }
+}
+
+///|
+test "delete sends a limit only when the filter carries one" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  client.delete("c1", filter=@chroma-client.Filter::new(ids=["r1"]))
+  client.delete(
+    "c1",
+    filter=@chroma-client.Filter::new(
+      where_clause=Some(@chroma-client.where_eq("k", MString("v"))),
+      limit=Some(3),
+    ),
+  )
+  let observed = transport.observed()
+  assert_true(!has_field(@json.parse(observed[0].body.unwrap()), "limit"))
+  let with_limit = @json.parse(observed[1].body.unwrap())
+  assert_eq(required_object(with_limit, "limit"), Json::number(3.0))
+  // A delete asks for nothing back, so no include array either.
+  assert_true(!has_field(with_limit, "include"))
+}
+
+///|
 test "collection tolerant of missing optional fields still requires id" {
   let json = @json.parse("{\"name\":\"n\"}")
   assert_true(

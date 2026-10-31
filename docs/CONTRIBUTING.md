@@ -44,16 +44,17 @@ Run the same script CI runs:
 sh scripts/ci.sh
 ```
 
-That is, in order: `moon fmt --check`, `moon check --target native --deny-warn`,
-`moon info` (plus a check that the generated `.mbti` files did not drift),
-`moon test --target native --deny-warn --enable-coverage`, the coverage
-reports, the coverage gate, and debug + release builds. A single step on its
-own:
+That is, in order: `moon fmt --check`, the README code-block check,
+`moon check --target native --deny-warn`, `moon info` (plus a check that the
+generated `.mbti` files did not drift), `moon test --target native --deny-warn
+--enable-coverage`, the coverage reports, the coverage gate, and debug +
+release builds. A single step on its own:
 
 ```bash
 sh scripts/ci.sh fmt check     # just formatting and type-checking
 sh scripts/ci.sh test coverage # just tests and coverage
 sh scripts/ci.sh gate          # just the coverage threshold
+sh scripts/ci.sh docs          # just the README code-block check
 ```
 
 Every step has to be green. `moon check --deny-warn` means warnings are
@@ -197,12 +198,24 @@ second table.
 - **Packages are named by content**, not by Go-style visibility. A package is
   `http`, never `internal/http`. Do not introduce `internal/` or `pkg/`
   directories.
-- **README code blocks compile.** No `moonbit nocheck` fences: every block in
-  `README.mbt.md` has a copy in `readme_test.mbt`, and `moon check` type-checks
-  both. `readme_test.mbt` is listed in `moon.pkg`'s `options(targets:)` like the
-  other backend-specific files, so a `wasm-gc` build of the README examples does
-  not pull in the sockets and timers of `moonbitlang/async`. When a block
-  changes in the README, change it there too.
+- **README code blocks are backed by `readme_test.mbt`.** Every block in
+  `README.mbt.md` has a namespace-qualified copy in `readme_test.mbt`, and
+  `moon check --deny-warn` type-checks that copy, so a README that drifts from
+  the API fails CI instead of failing a reader. `readme_test.mbt` is listed in
+  `moon.pkg`'s `options(targets:)` like the other backend-specific files, so a
+  `wasm-gc` build of the README examples does not pull in the sockets and
+  timers of `moonbitlang/async`. When a block changes in the README, change it
+  there too.
+
+  The README's fences still say `moonbit nocheck`, and that is not a loophole:
+  `readme_test.mbt` is what is compiled, so the marker only says "this block is
+  compiled *elsewhere*". It is also what `moon fmt` does — the formatter adds
+  the marker to every block that is not a self-contained program, which is all
+  of them (they are snippets that use the package's own names). `scripts/ci.sh`
+  now enforces the half that can be checked mechanically: a block added to the
+  README without a copy in `readme_test.mbt` has nothing compiling it, so the
+  `docs` step says how many blocks the README publishes and the review asks for
+  the same number of new examples in the test file.
 - **Format before committing**: `moon fmt`.
 - **Interfaces are checked in.** After a change, run `moon info && moon fmt`
   and review the `.mbti` diff. If the diff is empty, the change was not visible

@@ -246,6 +246,7 @@ test "readme examples are covered by a test attribute" {
   // The blocks whose value is the request they build: referencing the
   // function is what keeps them from being reported as dead code.
   let _ = _readme_quick_start
+  let _ = _write_in_chunks_example
   let _ = query_with_everything
   let _ = filtered_get
   let _ = count_and_preview
