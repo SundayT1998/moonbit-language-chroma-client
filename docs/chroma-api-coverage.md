@@ -71,6 +71,10 @@ sent differs per endpoint, always because the server would reject the rest:
 | `delete` | ✅ | ✅ | ✅ | `limit` only, and only with a clause | — |
 | `peek` | ❌ | ❌ | ❌ | `limit`, clamped to `PEEK_LIMIT` | ✅ (`Include::get_default()`) |
 
+`update` and `delete` send their clauses without an `include` array: unlike
+`get`, they are writes, and `include` only decides which columns come back.
+`delete`'s `limit` is the only paging field a write endpoint accepts.
+
 ## Not covered
 
 The entries below are deliberate gaps, not oversights: each one is either
@@ -116,12 +120,13 @@ Some behaviour is not an endpoint but still has to be right:
   raise `Decode` past it, because truncating would turn a memory problem into
   silent data loss.
 - **Local validation** — arguments Chroma would reject raise `InvalidArgument`
-  before a request is built: `records` empty or without a vector on
-  `add`/`upsert`, an empty `query_embeddings`, `n_results <= 0`, a negative
-  `limit`/`offset`, and a `delete` with nothing to match on (chroma-go refuses
-  that too — it would otherwise empty the collection). Batch-level rules —
-  a repeated id on `add`, vectors of differing width — live in
-  `validate_batch`.
+  before a request is built: empty `records` on `add` / `upsert` / `update`,
+  a record with an empty id, a record on `add`/`upsert` that has no vector (a
+  document alone is refused, because Chroma 1.x does not embed server-side), an
+  empty `query_embeddings`, `n_results <= 0`, a negative `limit`/`offset`, and
+  a `delete` with nothing to match on (chroma-go refuses that too — it would
+  otherwise empty the collection). Batch-level rules — a repeated id on `add`,
+  vectors of differing width — live in `validate_batch`.
 - **Batch size** — a write larger than the server's `max_batch_size` is sent in
   chunks when the caller passes the size through `WriteOptions`,
   `WriteOptions::from_preflight` takes it from `GET /pre-flight-checks`, and
@@ -176,5 +181,11 @@ with 404 — both are checked for "no unexpected failure" rather than for a
 value.
 
 The published examples in [`README.mbt.md`](../README.mbt.md) are compiled by
-`moon check` as well: `readme_test.mbt` holds a copy of every code block, so a
-README that drifts from the API fails CI instead of failing a reader.
+`moon check` as well, and `readme_test.mbt` holds a copy of every code block, so
+a README that drifts from the API fails CI instead of failing a reader. It is
+backed by `scripts/ci.sh`'s `docs` step, which fails when the README stops
+publishing MoonBit blocks, when a fence is hand-edited into something `moon fmt`
+does not produce, or when `readme_test.mbt` stops naming the README it mirrors.
+What no script can check is that every block *has* a copy — that is the review
+step `docs/CONTRIBUTING.md` asks for, and the `docs` step prints the block count
+so the two can be compared.

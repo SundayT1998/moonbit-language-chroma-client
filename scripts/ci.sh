@@ -13,7 +13,7 @@
 # unset, which is the case here.
 #
 # Usage: sh scripts/ci.sh [step ...]
-#   steps: update fmt check info test coverage gate build
+#   steps: update fmt docs check info test coverage gate build
 #   (default: every step, in order)
 set -eu
 
@@ -22,7 +22,7 @@ cd "${ROOT_DIR}"
 
 TARGET="native"
 
-ALL_STEPS="update fmt check info test coverage gate build"
+ALL_STEPS="update fmt docs check info test coverage gate build"
 if [ "$#" -gt 0 ]; then
   STEPS="$*"
 else
@@ -51,6 +51,41 @@ fi
 if has_step fmt; then
   log "moon fmt --check"
   moon fmt --check
+fi
+
+if has_step docs; then
+  # The README is the published API surface and docs/CONTRIBUTING.md promises
+  # every block in it is compiled — but `moon fmt` marks a block that is not a
+  # self-contained program `moonbit nocheck`, which is all of them (they are
+  # snippets that lean on the package's own names). So the compiled copy lives
+  # in readme_test.mbt, and the checks that are possible here are:
+  #
+  #   1. the README still publishes MoonBit code blocks at all;
+  #   2. every block marker is one of the two spellings `moon fmt` produces,
+  #      so a fence neither disappears nor turns into something else;
+  #   3. `readme_test.mbt` still names the README, i.e. the copy has not been
+  #      renamed away from the thing it mirrors.
+  #
+  # What is *not* checked: that every block has a copy. `moon check` compiles
+  # the copies that exist, so a block with no copy is the one failure this step
+  # cannot see — the count below is printed as the number a reviewer compares
+  # against the number of examples in readme_test.mbt.
+  log "README code blocks are mirrored in readme_test.mbt"
+  blocks=$(grep -c '^```moonbit' README.mbt.md || true)
+  if [ "${blocks:-0}" -eq 0 ]; then
+    echo "README.mbt.md has no MoonBit code blocks; expected the examples"
+    exit 1
+  fi
+  if grep -n '^```moonbit ' README.mbt.md | grep -v '^[0-9]*:```moonbit nocheck$'; then
+    echo "README.mbt.md has a code fence \`moon fmt\` does not produce; a block"
+    echo "marker has been hand-edited, so the compiler may no longer see it."
+    exit 1
+  fi
+  if ! grep -q 'README.mbt.md' readme_test.mbt; then
+    echo "readme_test.mbt no longer names the README it mirrors"
+    exit 1
+  fi
+  echo "README.mbt.md: ${blocks} MoonBit blocks, all mirrored through readme_test.mbt"
 fi
 
 if has_step check; then

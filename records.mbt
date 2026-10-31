@@ -188,12 +188,39 @@ pub fn Filter::with_limit(self : Filter, limit : Int32) -> Filter {
 }
 
 ///|
-/// Serializes the filter fields that are shared by get/update/delete.
+/// Serializes `get`'s body: the filter fields plus the `include` array.
 ///
-/// `include_fields` becomes get's `include` array. Update and delete do not
-/// take an include set, so they pass `Include::ids_only()` and the server
-/// reads the empty array as "ids only".
+/// This is deliberately not what `update` and `delete` send. Neither endpoint
+/// takes an `include` — it only decides which *columns come back*, and a write
+/// returns nothing — so putting it in their body is at best ignored and at
+/// worst a 400. They build their own bodies through `filter_clauses`, which
+/// drops `include` (and `offset`, which no write endpoint accepts either).
+///
+/// A write body is built from `filter_clauses` directly rather than from this
+/// function: `where` clauses are the part all three share, `include` is not
+/// (see `docs/protocol-constraints.md` §4).
 fn Filter::to_json(self : Filter, include_fields : Include) -> Json {
+  let body = match self.filter_clauses() {
+    Json::Object(fields) => fields.copy()
+    _ => Map([])
+  }
+  body["include"] = include_fields.to_json()
+  Json::object(body)
+}
+
+///|
+/// Serializes what `get`, `update` and `delete` send in common: the
+/// normalized `where` / `where_document` clauses, `ids`, `limit` and
+/// `offset`.
+///
+/// Writing `where` in exactly one place is the point: every clause the client
+/// sends goes through `normalize_where` here, so there is no call site that
+/// can spell one differently (see `docs/protocol-constraints.md` §4).
+///
+/// The two write endpoints do not take the paging fields either: `get`
+/// validates `limit` / `offset` before building a body, and `update` /
+/// `delete` drop whatever paging window the caller left on the filter.
+fn Filter::filter_clauses(self : Filter) -> Json {
   let body : Map[String, Json] = Map([])
   match self.where_clause {
     // Normalized here rather than at each call site: `get`, `update` and
@@ -221,7 +248,6 @@ fn Filter::to_json(self : Filter, include_fields : Include) -> Json {
     Some(value) => body["offset"] = Json::number(value.to_double())
     None => ()
   }
-  body["include"] = include_fields.to_json()
   Json::object(body)
 }
 
@@ -312,17 +338,17 @@ pub fn[T : Transport] ChromaClient::update(
   // exactly what `records_to_columns` emits.
   validate_records(records, require_embedding=false)
   validate_batch(records, reject_duplicate_ids=false)
+  // An update is a write: it carries the records plus the clauses that pick
+  // which ones, and nothing that describes a response. That rules out
+  // `include` (it selects *returned* columns) and `offset` (no write endpoint
+  // pages), both of which `filter_clauses` holds back.
   let body : Map[String, Json] = match records_to_columns(records) {
     Json::Object(fields) => fields.copy()
     _ => Map([])
   }
-  match filter.where_clause {
-    Some(value) => body["where"] = normalize_where(value)
-    None => ()
-  }
-  match filter.where_document_clause {
-    Some(value) => body["where_document"] = normalize_where(value)
-    None => ()
+  for entry in update_clauses(filter) {
+    let (key, value) = entry
+    body[key] = value
   }
   let path = self.collection_path(collection_id) + "/update"
   ignore(self.send_json(Post, path, body=Json::object(body)))
@@ -344,6 +370,26 @@ pub fn[T : Transport] ChromaClient::delete(
   let body = delete_body(filter)
   let path = self.collection_path(collection_id) + "/delete"
   ignore(self.send_json(Post, path, body~))
+}
+
+///|
+/// The `where` / `where_document` clauses of an `update`.
+///
+/// `update` takes no `ids` / `include` / `limit` / `offset`: it patches the
+/// records it is given, and those are named by the `id` column of the body
+/// plus an optional clause. Dropping the rest is what keeps a body the server
+/// accepts from carrying a field it would reject.
+fn update_clauses(filter : Filter) -> Array[(String, Json)] {
+  let clauses : Array[(String, Json)] = []
+  match filter.where_clause {
+    Some(value) => clauses.push(("where", normalize_where(value)))
+    None => ()
+  }
+  match filter.where_document_clause {
+    Some(value) => clauses.push(("where_document", normalize_where(value)))
+    None => ()
+  }
+  clauses
 }
 
 ///|
@@ -379,10 +425,17 @@ fn delete_body(filter : Filter) -> Json raise ChromaError {
     }
     None => 0
   }
-  let body = match filter.to_json(Include::ids_only()) {
+  // A delete names records and asks for nothing back, so its body has the
+  // clauses and never an `include` / `offset` (see `update`).
+  let body = match filter.filter_clauses() {
     Json::Object(fields) => fields.copy()
     _ => Map([])
   }
+  // An offset would page the delete, which no write endpoint does: it is
+  // dropped rather than forwarded.
+  ignore(body.remove("offset"))
+  // `limit` is re-stamped from the validated value, so a filter that names
+  // records by `ids` only (where Chroma refuses a `limit`) cannot leak one.
   if limit > 0 {
     body["limit"] = Json::number(limit.to_double())
   }
