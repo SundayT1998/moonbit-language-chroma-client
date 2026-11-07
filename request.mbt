@@ -1,12 +1,13 @@
 ///|
 /// HTTP verb used by the Chroma v2 API.
+#derive(Eq, Debug)
 pub(all) enum Method {
   Get
   Post
   Put
   Delete
   Patch
-} derive(Eq, Debug)
+}
 
 ///|
 impl Show for Method with fn output(self, logger) {
@@ -23,20 +24,22 @@ impl Show for Method with fn output(self, logger) {
 
 ///|
 /// A fully-built HTTP request, ready to hand to a transport.
+#derive(Eq, Debug)
 pub(all) struct Request {
   verb : Method
   url : String
   headers : Map[String, String]
   body : String?
-} derive(Eq, Debug)
+}
 
 ///|
 /// The response a transport produces.
+#derive(Eq, Debug)
 pub(all) struct Response {
   status : Int32
   headers : Map[String, String]
   body : String
-} derive(Eq, Debug)
+}
 
 ///|
 /// Minimal transport abstraction.
@@ -51,11 +54,12 @@ pub(open) trait Transport {
 ///|
 /// A scripted transport for tests: records every request and replays the
 /// queued responses in order.
+#derive(Debug)
 pub(all) struct MemoryTransport {
   responses : Array[Response]
   observed : Array[Request]
   cursor : Ref[Int32]
-} derive(Debug)
+}
 
 ///|
 /// Creates a `MemoryTransport` that returns the given responses in order.

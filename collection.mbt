@@ -1,5 +1,6 @@
 ///|
 /// A Chroma collection as returned by the server.
+#derive(Eq, Debug)
 pub(all) struct Collection {
   id : String
   name : String
@@ -7,7 +8,7 @@ pub(all) struct Collection {
   configuration : Json
   log_position : Int32
   version : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 /// Decodes a collection from a server response object.
@@ -75,10 +76,11 @@ fn optional_int(json : Json, key : String) -> Int32? {
 /// (for example `{"hnsw": {"space": "cosine"}}`) can be set without waiting
 /// for this client to model them. When it is unset a default L2 HNSW
 /// configuration is sent.
+#derive(Eq, Debug)
 pub(all) struct CollectionConfig {
   metadata : Metadata
   configuration : Json?
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds a `CollectionConfig` with all options unset.

@@ -26,6 +26,7 @@ pub(all) suberror ChromaError {
 /// Callers get the message without writing a parser or a regular expression:
 /// `error` is the short machine-readable label, `message` the human sentence,
 /// and `details` whatever extra structure the server attached.
+#derive(Eq, Debug)
 pub(all) struct ApiError {
   /// HTTP status code.
   status : Int32
@@ -39,7 +40,7 @@ pub(all) struct ApiError {
   body : String
   /// Extra `details` attached to the error body.
   details : Json
-} derive(Eq, Debug)
+}
 
 ///|
 /// Decodes a non-2xx body into an `ApiError`.

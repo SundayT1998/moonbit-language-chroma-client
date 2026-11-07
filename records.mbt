@@ -4,12 +4,13 @@
 /// `embedding` is `None` for a record that carries only a document. Chroma
 /// needs a vector for every record, so a batch with a missing embedding is
 /// rejected locally instead of by the server (see `validate_records`).
+#derive(Eq, Debug)
 pub(all) struct Record {
   id : String
   document : String?
   embedding : Embedding?
   metadata : Metadata
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds a record that carries a document and no embedding.
@@ -114,25 +115,27 @@ pub fn records_to_columns(records : Array[Record]) -> Json {
 
 ///|
 /// A row returned by `get` or `query`.
+#derive(Eq, Debug)
 pub(all) struct QueryResult {
   ids : Array[String]
   documents : Array[String?]
   embeddings : Array[Embedding?]
   metadatas : Array[Metadata]
   distances : Array[Double?]
-} derive(Eq, Debug)
+}
 
 ///|
 /// Where-clause filters for `get`, `update` and `delete`.
 ///
 /// These mirror Chroma's `where` / `where_document` JSON filters.
+#derive(Eq, Debug)
 pub(all) struct Filter {
   where_clause : Json?
   where_document_clause : Json?
   ids : Array[String]
   limit : Int32?
   offset : Int32?
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds an empty filter that matches everything.

@@ -3,6 +3,7 @@ package "SundayT1998/chroma-client"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitlang/core/ref",
 }
 
@@ -19,33 +20,33 @@ pub fn api_error(Int32, String) -> ChromaError
 
 pub fn append_query(String, Array[(String, String)]) -> String
 
-pub fn debug_collection_config(CollectionConfig) -> Json
+pub fn debug_collection_config(CollectionConfig) -> @json.Json
 
-pub fn embedding_from_json(Json) -> Array[Double] raise ChromaError
+pub fn embedding_from_json(@json.Json) -> Array[Double] raise ChromaError
 
-pub fn embedding_to_json(Array[Double]) -> Json
+pub fn embedding_to_json(Array[Double]) -> @json.Json
 
 pub fn encode_path_segment(String) -> String
 
 pub fn encode_query_component(String) -> String
 
-pub fn is_empty_clause(Json) -> Bool
+pub fn is_empty_clause(@json.Json) -> Bool
 
 pub fn is_retryable_status(Int32) -> Bool
 
 pub fn join_url(String, String) -> String
 
-pub fn metadata_from_json(Json) -> Array[(String, MetadataValue)]
+pub fn metadata_from_json(@json.Json) -> Array[(String, MetadataValue)]
 
-pub fn metadata_to_json(Array[(String, MetadataValue)]) -> Json
+pub fn metadata_to_json(Array[(String, MetadataValue)]) -> @json.Json
 
 pub fn no_progress(Int32, Int32) -> Unit
 
-pub fn normalize_where(Json) -> Json
+pub fn normalize_where(@json.Json) -> @json.Json
 
 pub fn pad_query_result(QueryResult) -> QueryResult
 
-pub fn records_to_columns(Array[Record]) -> Json
+pub fn records_to_columns(Array[Record]) -> @json.Json
 
 pub fn request_retry_delay_ms(Request) -> Int32?
 
@@ -59,37 +60,37 @@ pub fn validate_n_results(Int32) -> Unit raise ChromaError
 
 pub fn validate_paging(Int32?, Int32?) -> Unit raise ChromaError
 
-pub fn validate_query_inputs(String, Array[Json]) -> Unit raise ChromaError
+pub fn validate_query_inputs(String, Array[@json.Json]) -> Unit raise ChromaError
 
 pub fn validate_records(Array[Record], require_embedding? : Bool) -> Unit raise ChromaError
 
-pub fn where_and(Array[Json]) -> Json
+pub fn where_and(Array[@json.Json]) -> @json.Json
 
-pub fn where_document_and(Array[Json]) -> Json
+pub fn where_document_and(Array[@json.Json]) -> @json.Json
 
-pub fn where_document_contains(String) -> Json
+pub fn where_document_contains(String) -> @json.Json
 
-pub fn where_document_not_contains(String) -> Json
+pub fn where_document_not_contains(String) -> @json.Json
 
-pub fn where_document_or(Array[Json]) -> Json
+pub fn where_document_or(Array[@json.Json]) -> @json.Json
 
-pub fn where_document_regex(String) -> Json
+pub fn where_document_regex(String) -> @json.Json
 
-pub fn where_eq(String, MetadataValue) -> Json
+pub fn where_eq(String, MetadataValue) -> @json.Json
 
-pub fn where_gt(String, MetadataValue) -> Json
+pub fn where_gt(String, MetadataValue) -> @json.Json
 
-pub fn where_gte(String, MetadataValue) -> Json
+pub fn where_gte(String, MetadataValue) -> @json.Json
 
-pub fn where_in(String, Array[MetadataValue]) -> Json
+pub fn where_in(String, Array[MetadataValue]) -> @json.Json
 
-pub fn where_lt(String, MetadataValue) -> Json
+pub fn where_lt(String, MetadataValue) -> @json.Json
 
-pub fn where_lte(String, MetadataValue) -> Json
+pub fn where_lte(String, MetadataValue) -> @json.Json
 
-pub fn where_ne(String, MetadataValue) -> Json
+pub fn where_ne(String, MetadataValue) -> @json.Json
 
-pub fn where_or(Array[Json]) -> Json
+pub fn where_or(Array[@json.Json]) -> @json.Json
 
 pub fn without_internal_headers(Request) -> Request
 
@@ -111,13 +112,14 @@ pub fn ChromaError::status_code(Self) -> Int32?
 pub fn ChromaError::to_string(Self) -> String
 
 // Types and methods
+#derive(Eq, @debug.Debug)
 pub(all) struct ApiError {
   status : Int32
   error_code : String
   message : String
   body : String
-  details : Json
-} derive(Eq, @debug.Debug)
+  details : @json.Json
+}
 pub fn ApiError::equal(Self, Self) -> Bool
 pub fn ApiError::from_json(Int32, String) -> Self
 pub fn ApiError::not_equal(Self, Self) -> Bool
@@ -179,36 +181,39 @@ pub async fn[T : AsyncTransport] ChromaClient::upsert_async(Self[T], String, Arr
 pub fn[T : Transport] ChromaClient::version(Self[T]) -> String raise ChromaError
 pub async fn[T : AsyncTransport] ChromaClient::version_async(Self[T]) -> String raise ChromaError
 
+#derive(Eq, @debug.Debug)
 pub(all) struct Collection {
   id : String
   name : String
   metadata : Array[(String, MetadataValue)]
-  configuration : Json
+  configuration : @json.Json
   log_position : Int32
   version : Int32
-} derive(Eq, @debug.Debug)
+}
 pub fn Collection::equal(Self, Self) -> Bool
-pub fn Collection::from_json(Json) -> Self raise ChromaError
+pub fn Collection::from_json(@json.Json) -> Self raise ChromaError
 pub fn Collection::not_equal(Self, Self) -> Bool
 pub fn Collection::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct CollectionConfig {
   metadata : Array[(String, MetadataValue)]
-  configuration : Json?
-} derive(Eq, @debug.Debug)
+  configuration : @json.Json?
+}
 pub fn CollectionConfig::equal(Self, Self) -> Bool
-pub fn CollectionConfig::new(metadata? : Array[(String, MetadataValue)], configuration? : Json?) -> Self
+pub fn CollectionConfig::new(metadata? : Array[(String, MetadataValue)], configuration? : @json.Json?) -> Self
 pub fn CollectionConfig::not_equal(Self, Self) -> Bool
-pub fn CollectionConfig::to_json(Self) -> Json
+pub fn CollectionConfig::to_json(Self) -> @json.Json
 pub fn CollectionConfig::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct Config {
   endpoint : String
   tenant : String
   database : String
   headers : Map[String, String]
   timeout_ms : Int32
-} derive(Eq, @debug.Debug)
+}
 pub fn Config::equal(Self, Self) -> Bool
 pub fn Config::new(endpoint? : String, tenant? : String, database? : String, headers? : Map[String, String], timeout_ms? : Int32) -> Self
 pub fn Config::not_equal(Self, Self) -> Bool
@@ -219,36 +224,39 @@ pub fn Config::with_headers(Self, Map[String, String]) -> Self
 pub fn Config::with_timeout_ms(Self, Int32) -> Self
 pub fn Config::with_token(Self, String) -> Self
 
+#derive(Eq, @debug.Debug)
 pub(all) struct Filter {
-  where_clause : Json?
-  where_document_clause : Json?
+  where_clause : @json.Json?
+  where_document_clause : @json.Json?
   ids : Array[String]
   limit : Int32?
   offset : Int32?
-} derive(Eq, @debug.Debug)
+}
 pub fn Filter::equal(Self, Self) -> Bool
-pub fn Filter::new(where_clause? : Json?, where_document_clause? : Json?, ids? : Array[String], limit? : Int32?, offset? : Int32?) -> Self
+pub fn Filter::new(where_clause? : @json.Json?, where_document_clause? : @json.Json?, ids? : Array[String], limit? : Int32?, offset? : Int32?) -> Self
 pub fn Filter::not_equal(Self, Self) -> Bool
 pub fn Filter::to_repr(Self) -> @debug.Repr
 pub fn Filter::with_limit(Self, Int32) -> Self
 pub fn Filter::with_metadata(Self, String, MetadataValue) -> Self
 
+#derive(Eq, @debug.Debug)
 pub(all) struct Identity {
   user_id : String
   tenant : String
   databases : Array[String]
-} derive(Eq, @debug.Debug)
+}
 pub fn Identity::equal(Self, Self) -> Bool
-pub fn Identity::from_json(Json) -> Self
+pub fn Identity::from_json(@json.Json) -> Self
 pub fn Identity::not_equal(Self, Self) -> Bool
 pub fn Identity::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct Include {
   documents : Bool
   embeddings : Bool
   metadatas : Bool
   distances : Bool
-} derive(Eq, @debug.Debug)
+}
 pub fn Include::all() -> Self
 pub fn Include::default() -> Self
 pub fn Include::equal(Self, Self) -> Bool
@@ -257,11 +265,12 @@ pub fn Include::ids_only() -> Self
 pub fn Include::not_equal(Self, Self) -> Bool
 pub fn Include::to_repr(Self) -> @debug.Repr
 
+#derive(@debug.Debug)
 pub(all) struct MemoryTransport {
   responses : Array[Response]
   observed : Array[Request]
   cursor : @ref.Ref[Int32]
-} derive(@debug.Debug)
+}
 pub fn MemoryTransport::last_request(Self) -> Request?
 pub fn MemoryTransport::new(responses? : Array[Response]) -> Self
 pub fn MemoryTransport::observed(Self) -> Array[Request]
@@ -269,26 +278,28 @@ pub fn MemoryTransport::send(Self, Request) -> Response raise
 pub fn MemoryTransport::to_repr(Self) -> @debug.Repr
 pub impl Transport for MemoryTransport
 
+#derive(Eq, @debug.Debug)
 pub(all) enum MetadataValue {
   MString(String)
   MInt(Int32)
   MFloat(Double)
   MBool(Bool)
   MNull
-} derive(Eq, @debug.Debug)
+}
 pub fn MetadataValue::equal(Self, Self) -> Bool
-pub fn MetadataValue::from_json(Json) -> Self?
+pub fn MetadataValue::from_json(@json.Json) -> Self?
 pub fn MetadataValue::not_equal(Self, Self) -> Bool
-pub fn MetadataValue::to_json(Self) -> Json
+pub fn MetadataValue::to_json(Self) -> @json.Json
 pub fn MetadataValue::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) enum Method {
   Get
   Post
   Put
   Delete
   Patch
-} derive(Eq, @debug.Debug)
+}
 pub fn Method::equal(Self, Self) -> Bool
 pub fn Method::not_equal(Self, Self) -> Bool
 pub fn Method::output(Self, &Logger) -> Unit
@@ -300,34 +311,37 @@ pub(all) struct PartialFailure {
   cause : ChromaError
 }
 
+#derive(Eq, @debug.Debug)
 pub(all) struct PreflightChecks {
   max_batch_size : Int32?
-  raw : Json
-} derive(Eq, @debug.Debug)
+  raw : @json.Json
+}
 pub fn PreflightChecks::equal(Self, Self) -> Bool
-pub fn PreflightChecks::from_json(Json) -> Self
+pub fn PreflightChecks::from_json(@json.Json) -> Self
 pub fn PreflightChecks::not_equal(Self, Self) -> Bool
 pub fn PreflightChecks::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct QueryResult {
   ids : Array[String]
   documents : Array[String?]
   embeddings : Array[Array[Double]?]
   metadatas : Array[Array[(String, MetadataValue)]]
   distances : Array[Double?]
-} derive(Eq, @debug.Debug)
+}
 pub fn QueryResult::equal(Self, Self) -> Bool
-pub fn QueryResult::from_json(Json) -> Self raise ChromaError
-pub fn QueryResult::from_query_json(Json) -> Self
+pub fn QueryResult::from_json(@json.Json) -> Self raise ChromaError
+pub fn QueryResult::from_query_json(@json.Json) -> Self
 pub fn QueryResult::not_equal(Self, Self) -> Bool
 pub fn QueryResult::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct Record {
   id : String
   document : String?
   embedding : Array[Double]?
   metadata : Array[(String, MetadataValue)]
-} derive(Eq, @debug.Debug)
+}
 pub fn Record::equal(Self, Self) -> Bool
 pub fn Record::not_equal(Self, Self) -> Bool
 pub fn Record::of_document(String, String, metadata? : Array[(String, MetadataValue)]) -> Self
@@ -337,33 +351,36 @@ pub fn Record::with_document(Self, String) -> Self
 pub fn Record::with_embedding(Self, Array[Double]) -> Self
 pub fn Record::with_metadata(Self, Array[(String, MetadataValue)]) -> Self
 
+#derive(Eq, @debug.Debug)
 pub(all) struct Request {
   verb : Method
   url : String
   headers : Map[String, String]
   body : String?
-} derive(Eq, @debug.Debug)
+}
 pub fn Request::equal(Self, Self) -> Bool
 pub fn Request::not_equal(Self, Self) -> Bool
 pub fn Request::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct Response {
   status : Int32
   headers : Map[String, String]
   body : String
-} derive(Eq, @debug.Debug)
+}
 pub fn Response::equal(Self, Self) -> Bool
 pub fn Response::json(Int32, String, headers? : Map[String, String]) -> Self
 pub fn Response::not_equal(Self, Self) -> Bool
 pub fn Response::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
 pub(all) struct RetryPolicy {
   enabled : Bool
   max_attempts : Int32
   initial_delay_ms : Int32
   max_delay_ms : Int32
   backoff_factor : Double
-} derive(Eq, @debug.Debug)
+}
 pub fn RetryPolicy::delay_ms(Self, Int32) -> Int32
 pub fn RetryPolicy::equal(Self, Self) -> Bool
 pub fn RetryPolicy::new(enabled? : Bool, max_attempts? : Int32, initial_delay_ms? : Int32, max_delay_ms? : Int32, backoff_factor? : Double) -> Self
@@ -401,9 +418,10 @@ pub fn[T] TimeoutTransport::new(T, Int32) -> Self[T]
 pub fn[T : Transport] TimeoutTransport::send(Self[T], Request) -> Response raise
 pub impl[T : Transport] Transport for TimeoutTransport[T]
 
+#derive(Eq, @debug.Debug)
 pub(all) struct WriteOptions {
   max_batch_size : Int32
-} derive(Eq, @debug.Debug)
+}
 pub fn WriteOptions::equal(Self, Self) -> Bool
 pub fn WriteOptions::from_preflight(PreflightChecks) -> Self
 pub fn WriteOptions::new(max_batch_size? : Int32) -> Self

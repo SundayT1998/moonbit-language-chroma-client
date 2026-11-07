@@ -13,8 +13,15 @@
 # the check below then fails the image build rather than quietly running a newer
 # compiler. Nothing in pkg.generated.mbti moved across the bump.
 #
+# Bumped 0.1.20261028 -> 0.1.20261104 for the same reason: `latest` moved again
+# and the pin failed the image build before `ci.sh` ran. This bump is not free —
+# 0.1.20261104 renders `@json.Json` where 0.1.20261028 wrote `Json`, and prints
+# `#derive(...)` above the type instead of `... derive(...)` below it — so
+# pkg.generated.mbti is regenerated in this commit. That is the renderer
+# changing, not the interface.
+#
 # Listed in .cnb.yml's `by` so the CNB image build can COPY it.
 #
 # To bump it: change the build here, run `sh scripts/install-moonbit.sh`, then
 # `moon info && moon fmt` and commit pkg.generated.mbti together with the bump.
-echo 0.1.20261028
+echo 0.1.20261104

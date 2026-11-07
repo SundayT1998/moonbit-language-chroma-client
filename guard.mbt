@@ -9,11 +9,12 @@
 ///
 /// `max_batch_size <= 0` means "send it as one request", which is the default
 /// and the behaviour every earlier version had.
+#derive(Eq, Debug)
 pub(all) struct WriteOptions {
   /// Largest number of records per request, when the caller knows the server's
   /// limit. `0` (the default) sends the whole batch at once.
   max_batch_size : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds write options; `max_batch_size` defaults to "do not chunk".

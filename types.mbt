@@ -3,13 +3,14 @@
 ///
 /// The client speaks the v2 API, so `endpoint` is normally
 /// `http://localhost:8000` and the tenant/database are separate fields.
+#derive(Eq, Debug)
 pub(all) struct Config {
   endpoint : String
   tenant : String
   database : String
   headers : Map[String, String]
   timeout_ms : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds a `Config` with the Chroma defaults: `localhost:8000`,
@@ -88,13 +89,14 @@ pub fn Config::with_timeout_ms(self : Config, timeout_ms : Int32) -> Config {
 ///
 /// Chroma only accepts scalar metadata values, which `MetadataValue`
 /// models directly.
+#derive(Eq, Debug)
 pub(all) enum MetadataValue {
   MString(String)
   MInt(Int32)
   MFloat(Double)
   MBool(Bool)
   MNull
-} derive(Eq, Debug)
+}
 
 ///|
 /// Ordered list of `(key, value)` metadata pairs.
