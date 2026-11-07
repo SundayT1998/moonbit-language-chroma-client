@@ -71,6 +71,14 @@ fn to_ah_request_method(verb : Method) -> @ah.RequestMethod {
 ///|
 pub impl AsyncTransport for AsyncHttpTransport with fn send_async(self, request) {
   ignore(self)
+  // The two internal headers are read *before* they are stripped: they are the
+  // only place the deadline and the retry wait are written down, so stripping
+  // first left both lookups empty and the transport sent every request with
+  // neither a timeout nor a backoff. Reading them first and stripping after is
+  // what makes `Config::timeout_ms` and `RetryTransport`'s delay reach the
+  // socket; the stripped copy is what goes on the wire.
+  let timeout_ms = request_timeout_ms(request)
+  let retry_delay_ms = request_retry_delay_ms(request)
   let request = without_internal_headers(request)
   // `@ah.Headers` is a `Map[CaseInsensitiveString, String]`, and
   // `CaseInsensitiveString` is implicitly convertible from `String`, so the
@@ -89,7 +97,7 @@ pub impl AsyncTransport for AsyncHttpTransport with fn send_async(self, request)
   // The retry delay is a wait the caller asked for, not a request the server
   // should see: sleeping here keeps `RetryTransport` itself free of I/O. The
   // wait lives in this one helper so it can be tested without a socket.
-  match request_retry_delay_ms(request) {
+  match retry_delay_ms {
     Some(delay) => sleep_async(delay)
     None => ()
   }
@@ -103,7 +111,7 @@ pub impl AsyncTransport for AsyncHttpTransport with fn send_async(self, request)
   }
   // The whole exchange is inside the deadline: connecting is where most of a
   // cancelled request's time goes, so timing only the read would miss it.
-  let (response, response_body) = match request_timeout_ms(request) {
+  let (response, response_body) = match timeout_ms {
     Some(timeout_ms) =>
       @async.with_timeout(
         timeout_ms,

@@ -169,6 +169,32 @@ async test "delete removes records by id and leaves the rest" {
 }
 
 ///|
+async test "delete refuses an empty $and instead of emptying the collection" {
+  guard chroma_endpoint() is Some(_) else { return }
+  // Measured against a live server: `POST /delete` with `{"where":{"$and":[]}}`
+  // answers `200 {"deleted": n}` and leaves the collection empty, because an
+  // empty conjunction matches everything. The caller's intent — a filter built
+  // from an empty operand list — was never "delete all of it", so the client
+  // has to refuse locally. That this test sees three records afterwards is the
+  // proof the request was never sent.
+  with_collection("delete-empty-and", (client, collection) => {
+    client.add_async(collection.id, [
+      Record::of_embedding("a", [1.0, 0.0]),
+      Record::of_embedding("b", [0.0, 1.0]),
+      Record::of_embedding("c", [1.0, 1.0]),
+    ])
+    let error = try_async(() => {
+      client.delete_async(
+        collection.id,
+        filter=Filter::new(where_clause=Some(where_and([]))),
+      )
+    })
+    assert_true(error is InvalidArgument(_))
+    assert_eq(client.count_async(collection.id), 3)
+  })
+}
+
+///|
 async test "upsert replaces an existing id" {
   guard chroma_endpoint() is Some(_) else { return }
   with_collection("upsert", (client, collection) => {

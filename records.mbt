@@ -393,22 +393,36 @@ fn update_clauses(filter : Filter) -> Array[(String, Json)] {
 }
 
 ///|
+/// Whether a clause that may be absent filters nothing.
+fn is_empty_clause_option(clause : Json?) -> Bool {
+  match clause {
+    Some(value) => is_empty_clause(value)
+    None => true
+  }
+}
+
+///|
 /// Builds a delete body, refusing a filter that would delete everything.
+///
+/// "Would delete everything" is about what the clause *means*, not whether the
+/// field is set: an empty `$and` matches every record, so
+/// `Filter::new(where_clause=Some(where_and([])))` deletes the collection just
+/// as surely as `Filter::new()` does — the field being `Some` is not what the
+/// server reads. Both are refused before a request is built.
 fn delete_body(filter : Filter) -> Json raise ChromaError {
+  // Judged the way it will be sent: `filter_clauses` normalizes each clause,
+  // and an empty operand list survives that unchanged.
+  let has_where = !is_empty_clause_option(filter.where_clause)
+  let has_where_document = !is_empty_clause_option(filter.where_document_clause)
   if filter.ids.length() == 0 {
-    if filter.where_clause is None {
-      if filter.where_document_clause is None {
-        raise ChromaError::InvalidArgument(
-          "delete needs at least one filter: pass ids, a where clause or a where_document clause; " +
-          "an empty filter would delete every record in the collection",
-        )
-      }
+    if !has_where && !has_where_document {
+      raise ChromaError::InvalidArgument(
+        "delete needs at least one filter: pass ids, a where clause or a where_document clause that matches something; " +
+        "an empty filter (or an empty \"$and\" / \"$or\") would delete every record in the collection, or nothing at all",
+      )
     }
   }
-  let has_clause = match (filter.where_clause, filter.where_document_clause) {
-    (None, None) => false
-    _ => true
-  }
+  let has_clause = has_where || has_where_document
   let limit = match filter.limit {
     Some(value) => {
       if value <= 0 {

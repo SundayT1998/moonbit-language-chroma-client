@@ -597,6 +597,108 @@ test "the delete path forwards each optional filter field" {
 }
 
 ///|
+test "delete refuses a where clause that filters nothing" {
+  // `where_and([])` builds `{"$and": []}`, which Chroma reads as "match
+  // everything": a delete carrying it empties the collection and answers
+  // `{"deleted": n}`. The old guard only asked whether `where_clause` was
+  // `Some`, so this spelling walked straight past it.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let shapes : Array[Json] = [
+    @chroma-client.where_and([]),
+    @chroma-client.where_or([]),
+    @chroma-client.where_document_and([]),
+    @json.parse("{}"),
+  ]
+  for shape in shapes {
+    let error = try_catch(() => {
+      client.delete(
+        "c1",
+        filter=@chroma-client.Filter::new(where_clause=Some(shape)),
+      )
+    })
+    match error {
+      InvalidArgument(message) => assert_true(message.contains("empty filter"))
+      other => fail("expected InvalidArgument, got " + other.to_string())
+    }
+    let doc_error = try_catch(() => {
+      client.delete(
+        "c1",
+        filter=@chroma-client.Filter::new(where_document_clause=Some(shape)),
+      )
+    })
+    assert_true(doc_error is InvalidArgument(_))
+  }
+  // Nothing was sent: a filter that means "everything" is refused before a
+  // request is built, which is the whole point of the guard.
+  assert_eq(transport.observed().length(), 0)
+  // A limit next to an empty clause is refused for the same reason: it was
+  // only legal together with a clause that matches something.
+  let limited = try_catch(() => {
+    client.delete(
+      "c1",
+      filter=@chroma-client.Filter::new(
+        where_clause=Some(@chroma-client.where_and([])),
+        limit=Some(5),
+      ),
+    )
+  })
+  assert_true(limited is InvalidArgument(_))
+}
+
+///|
+test "delete still accepts a real clause, flat or wrapped" {
+  // The guard must not swing the other way: a clause that names records is
+  // still legal, and so is a top-level key next to `$and`.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  client.delete(
+    "c1",
+    filter=@chroma-client.Filter::new(
+      where_clause=Some(@chroma-client.where_eq("tag", MString("draft"))),
+    ),
+  )
+  client.delete(
+    "c1",
+    filter=@chroma-client.Filter::new(
+      where_clause=Some(
+        @json.parse("{\"$and\":[{\"a\":{\"$eq\":1}}],\"b\":{\"$eq\":2}}"),
+      ),
+    ),
+  )
+  assert_eq(transport.observed().length(), 2)
+}
+
+///|
+test "is_empty_clause only calls an empty operand list empty" {
+  assert_eq(@chroma-client.is_empty_clause(@json.parse("{}")), true)
+  assert_eq(@chroma-client.is_empty_clause(@chroma-client.where_and([])), true)
+  assert_eq(@chroma-client.is_empty_clause(@chroma-client.where_or([])), true)
+  // A clause that filters is not empty, whatever its shape: the server is the
+  // judge of the ones below, not this predicate.
+  assert_eq(
+    @chroma-client.is_empty_clause(@chroma-client.where_eq("k", MString("v"))),
+    false,
+  )
+  assert_eq(
+    @chroma-client.is_empty_clause(
+      @json.parse("{\"$and\":[{\"a\":{\"$eq\":1}}]}"),
+    ),
+    false,
+  )
+  assert_eq(
+    @chroma-client.is_empty_clause(@json.parse("{\"$and\":\"x\"}")),
+    false,
+  )
+  assert_eq(@chroma-client.is_empty_clause(@json.parse("\"plain\"")), false)
+}
+
+///|
 test "validate_limit_offset rejects negative windows" {
   // A negative limit or offset has no meaning to Chroma and would produce a
   // confusing server error, so it is refused before a request is built.
