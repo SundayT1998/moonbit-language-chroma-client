@@ -4,8 +4,9 @@
 # GitHub Actions (.github/workflows/ci.yml) and CNB (.cnb.yml) both call this
 # script so the checks stay identical on every platform. It assumes `moon` is
 # already on PATH: GitHub installs it in the workflow, CNB bakes it into
-# .cnb/Dockerfile. Both go through scripts/install-moonbit.sh, which checks the
-# build against scripts/moon-version.sh.
+# .cnb/Dockerfile. Both go through scripts/install-moonbit.sh, which installs
+# whatever `latest` is — no version is pinned, so the compiler can move under
+# this script and the `info` step is written not to care.
 #
 # The tests that need a real Chroma server live in a separate script
 # (scripts/integration.sh), because they need Docker and a published image.
@@ -100,11 +101,11 @@ if has_step info; then
   # `moon info` is not the judge here for one specific reason: the builtin
   # integer type has two spellings, and which one a `.mbti` gets depends on the
   # compiler that rendered it (0.1.20261012 says `Int`, 0.1.20261016 says
-  # `Int32`) — the same type either way. Both pipelines install whatever
-  # `scripts/install-moonbit.sh` gets and the file is checked in once, but a
-  # `.mbti` committed from a release that spells it differently is not wrong,
-  # and rewriting it on every toolchain bump is churn that hides real interface
-  # changes.
+  # `Int32`) — the same type either way. The toolchain is unpinned and moves
+  # whenever `latest` does, so the file is checked in once and CI may well be
+  # running a renderer newer than the one that wrote it: a `.mbti` rendered by a
+  # different release is not wrong, and rewriting it on every toolchain bump is
+  # churn that hides real interface changes.
   #
   # What is checked instead: `moon info` is idempotent, so a `.mbti` rendered
   # twice must not move. Only a hand-edited file, or one older than the source,

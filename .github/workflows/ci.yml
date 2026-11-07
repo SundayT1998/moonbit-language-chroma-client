@@ -27,10 +27,12 @@ jobs:
       #
       # The installer only publishes `latest` and `nightly`: a release number
       # such as 0.1.20261016 403s, which is what broke the CNB image build.
-      # scripts/install-moonbit.sh therefore installs `latest` and then checks
-      # the result against scripts/moon-version.sh, which is the build the
-      # checked-in `.mbti` was made with (`moon info` prints the builtin integer
-      # type as `Int` on 0.1.20261012 and as `Int32` on 0.1.20261016).
+      # scripts/install-moonbit.sh therefore installs `latest` and asks for no
+      # particular build — the toolchain is not pinned, so a new release never
+      # stops CI. The checked-in `.mbti` may then be one renderer behind
+      # (`moon info` prints the builtin integer type as `Int` on 0.1.20261012
+      # and as `Int32` on 0.1.20261016), which is why scripts/ci.sh checks that
+      # `moon info` is idempotent instead of diffing against that file.
       - name: Install MoonBit
         shell: bash
         run: |
@@ -69,10 +71,12 @@ jobs:
       #
       # The installer only publishes `latest` and `nightly`: a release number
       # such as 0.1.20261016 403s, which is what broke the CNB image build.
-      # scripts/install-moonbit.sh therefore installs `latest` and then checks
-      # the result against scripts/moon-version.sh, which is the build the
-      # checked-in `.mbti` was made with (`moon info` prints the builtin integer
-      # type as `Int` on 0.1.20261012 and as `Int32` on 0.1.20261016).
+      # scripts/install-moonbit.sh therefore installs `latest` and asks for no
+      # particular build — the toolchain is not pinned, so a new release never
+      # stops CI. The checked-in `.mbti` may then be one renderer behind
+      # (`moon info` prints the builtin integer type as `Int` on 0.1.20261012
+      # and as `Int32` on 0.1.20261016), which is why scripts/ci.sh checks that
+      # `moon info` is idempotent instead of diffing against that file.
       - name: Install MoonBit
         shell: bash
         run: |
