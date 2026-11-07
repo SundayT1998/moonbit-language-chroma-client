@@ -4,6 +4,7 @@
 /// chroma-go calls this `PreFlight` and uses it to learn the server's
 /// `max_batch_size` before sending a batch; the field is optional because
 /// older servers answer with an empty object.
+#derive(Eq, Debug)
 pub(all) struct PreflightChecks {
   /// The largest batch the server accepts on a write endpoint, when it
   /// advertises one.
@@ -11,7 +12,7 @@ pub(all) struct PreflightChecks {
   /// The raw response, so a caller can read a field this client does not
   /// model yet.
   raw : Json
-} derive(Eq, Debug)
+}
 
 ///|
 /// Reads a preflight response.
@@ -46,11 +47,12 @@ pub fn[T : Transport] ChromaClient::preflight(
 ///
 /// chroma-go returns this from `GetIdentity`, and only a server with
 /// authentication enabled fills in the tenant and database lists.
+#derive(Eq, Debug)
 pub(all) struct Identity {
   user_id : String
   tenant : String
   databases : Array[String]
-} derive(Eq, Debug)
+}
 
 ///|
 /// Reads an identity response, tolerating the fields an older server omits.

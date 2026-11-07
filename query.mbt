@@ -3,12 +3,13 @@
 ///
 /// Chroma only honours `include` on query/get endpoints, and uploading
 /// `embeddings` is usually what you want to skip on large collections.
+#derive(Eq, Debug)
 pub(all) struct Include {
   documents : Bool
   embeddings : Bool
   metadatas : Bool
   distances : Bool
-} derive(Eq, Debug)
+}
 
 ///|
 /// Default include set for a query: documents, metadata and distances, no

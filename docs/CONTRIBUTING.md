@@ -24,13 +24,14 @@ Set-ExecutionPolicy RemoteSigned -Scope CurrentUser; irm https://cli.moonbitlang
 Then check what you got and refresh the dependency index:
 
 ```bash
-moon version --all      # must match scripts/moon-version.sh
+moon version --all      # any build will do: nothing is pinned
 moon update
 ```
 
-`scripts/install-moonbit.sh` installs the toolchain and then checks it against
-`scripts/moon-version.sh`; CI runs the same script (`.github/workflows/ci.yml`,
-and `.cnb/Dockerfile` for CNB).
+`scripts/install-moonbit.sh` installs whatever `latest` is and checks nothing
+about which build arrived; CI runs the same script (`.github/workflows/ci.yml`,
+and `.cnb/Dockerfile` for CNB), so local and CI track the same moving toolchain
+instead of pinning one.
 
 The module declares `preferred_target = "wasm"`, but `native` is the target CI
 uses for tests (the async transport needs a runtime that supports
@@ -221,13 +222,13 @@ second table.
   and review the `.mbti` diff. If the diff is empty, the change was not visible
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
-- **The toolchain build is pinned in `scripts/moon-version.sh`.** `moon info`
-  renders the same builtin integer type as `Int` on `0.1.20261012` and as
-  `Int32` on `0.1.20261016`. The installer only publishes `latest` and
-  `nightly`, so a release number passed to it 403s; `scripts/install-moonbit.sh`
-  installs `latest` and then fails when the build is not the pinned one. Install
-  through it rather than with a bare `curl | bash`, or `moon info` will disagree
-  with CI.
+- **The toolchain is not pinned: install `latest`.** `scripts/install-moonbit.sh`
+  does that for you; a bare `curl | bash` is the same thing without the download
+  retries, so prefer the script. The cost of tracking `latest` is a `.mbti`
+  whose rendering moves with the compiler — `moon info` prints the same builtin
+  integer type as `Int` on `0.1.20261012` and as `Int32` on `0.1.20261016` — so
+  a local render may differ from the committed file. That is expected and not a
+  reason to pin: CI does not diff the committed file either (next bullet).
 - **Never hand-edit a `.mbti` to silence a diff.** CI does not compare the
   committed file against the runner's renderer for exactly that `Int`/`Int32`
   reason. It runs `moon info` twice and fails only when the second run moves the

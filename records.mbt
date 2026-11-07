@@ -4,12 +4,13 @@
 /// `embedding` is `None` for a record that carries only a document. Chroma
 /// needs a vector for every record, so a batch with a missing embedding is
 /// rejected locally instead of by the server (see `validate_records`).
+#derive(Eq, Debug)
 pub(all) struct Record {
   id : String
   document : String?
   embedding : Embedding?
   metadata : Metadata
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds a record that carries a document and no embedding.
@@ -114,25 +115,27 @@ pub fn records_to_columns(records : Array[Record]) -> Json {
 
 ///|
 /// A row returned by `get` or `query`.
+#derive(Eq, Debug)
 pub(all) struct QueryResult {
   ids : Array[String]
   documents : Array[String?]
   embeddings : Array[Embedding?]
   metadatas : Array[Metadata]
   distances : Array[Double?]
-} derive(Eq, Debug)
+}
 
 ///|
 /// Where-clause filters for `get`, `update` and `delete`.
 ///
 /// These mirror Chroma's `where` / `where_document` JSON filters.
+#derive(Eq, Debug)
 pub(all) struct Filter {
   where_clause : Json?
   where_document_clause : Json?
   ids : Array[String]
   limit : Int32?
   offset : Int32?
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds an empty filter that matches everything.
@@ -393,22 +396,36 @@ fn update_clauses(filter : Filter) -> Array[(String, Json)] {
 }
 
 ///|
+/// Whether a clause that may be absent filters nothing.
+fn is_empty_clause_option(clause : Json?) -> Bool {
+  match clause {
+    Some(value) => is_empty_clause(value)
+    None => true
+  }
+}
+
+///|
 /// Builds a delete body, refusing a filter that would delete everything.
+///
+/// "Would delete everything" is about what the clause *means*, not whether the
+/// field is set: an empty `$and` matches every record, so
+/// `Filter::new(where_clause=Some(where_and([])))` deletes the collection just
+/// as surely as `Filter::new()` does — the field being `Some` is not what the
+/// server reads. Both are refused before a request is built.
 fn delete_body(filter : Filter) -> Json raise ChromaError {
+  // Judged the way it will be sent: `filter_clauses` normalizes each clause,
+  // and an empty operand list survives that unchanged.
+  let has_where = !is_empty_clause_option(filter.where_clause)
+  let has_where_document = !is_empty_clause_option(filter.where_document_clause)
   if filter.ids.length() == 0 {
-    if filter.where_clause is None {
-      if filter.where_document_clause is None {
-        raise ChromaError::InvalidArgument(
-          "delete needs at least one filter: pass ids, a where clause or a where_document clause; " +
-          "an empty filter would delete every record in the collection",
-        )
-      }
+    if !has_where && !has_where_document {
+      raise ChromaError::InvalidArgument(
+        "delete needs at least one filter: pass ids, a where clause or a where_document clause that matches something; " +
+        "an empty filter (or an empty \"$and\" / \"$or\") would delete every record in the collection, or nothing at all",
+      )
     }
   }
-  let has_clause = match (filter.where_clause, filter.where_document_clause) {
-    (None, None) => false
-    _ => true
-  }
+  let has_clause = has_where || has_where_document
   let limit = match filter.limit {
     Some(value) => {
       if value <= 0 {

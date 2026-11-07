@@ -29,9 +29,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
-      # Same install as .github/workflows/ci.yml, which checks the result
-      # against the build pinned in scripts/moon-version.sh so the agent and CI
-      # see the same toolchain.
+      # Same install as .github/workflows/ci.yml: whatever `latest` is, so the
+      # agent and CI see the same (unpinned) toolchain.
       - name: Set up MoonBit
         run: |
           MOONBIT_CLI=https://cli.moonbitlang.com sh scripts/install-moonbit.sh

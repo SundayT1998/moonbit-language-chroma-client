@@ -73,7 +73,10 @@ sent differs per endpoint, always because the server would reject the rest:
 
 `update` and `delete` send their clauses without an `include` array: unlike
 `get`, they are writes, and `include` only decides which columns come back.
-`delete`'s `limit` is the only paging field a write endpoint accepts.
+`delete`'s `limit` is the only paging field a write endpoint accepts, and the
+`where` / `where_document` it is sent with has to filter something: the server
+matches everything for an empty `$and`, so `limit` next to one is refused
+locally too.
 
 ## Not covered
 
@@ -105,8 +108,10 @@ Some behaviour is not an endpoint but still has to be right:
   a wrapper. `TimeoutTransport` (sync) and `TimeoutAsyncTransport` (async) stamp
   the same header around a transport. The bundled `AsyncHttpTransport` is the
   one that enforces it: it wraps the whole exchange in `@async.with_timeout` and
-  raises `Transport` on expiry. The header is stripped before the request goes
-  on the wire — Chroma does not implement it, the transport does.
+  raises `Transport` on expiry. The header is read first and stripped after —
+  Chroma does not implement it, the transport does, and stripping it before
+  reading it is how it used to be silently ignored: every request went out with
+  no deadline at all.
 - **Retries** — `RetryTransport` retries 429 and 5xx according to a
   `RetryPolicy`, announces each attempt through `on_retry`, and stamps the
   delay as `x-chroma-retry-delay-ms`. It never sleeps itself; the bundled
@@ -124,8 +129,10 @@ Some behaviour is not an endpoint but still has to be right:
   a record with an empty id, a record on `add`/`upsert` that has no vector (a
   document alone is refused, because Chroma 1.x does not embed server-side), an
   empty `query_embeddings`, `n_results <= 0`, a negative `limit`/`offset`, and
-  a `delete` with nothing to match on (chroma-go refuses that too — it would
-  otherwise empty the collection). Batch-level rules — a repeated id on `add`,
+  a `delete` with nothing that filters (chroma-go refuses that too — it would
+  otherwise empty the collection). "Filters" is decided by
+  `is_empty_clause`, so `where_and([])` is refused as well: an empty `$and`
+  matches every record on the server. Batch-level rules — a repeated id on `add`,
   vectors of differing width — live in `validate_batch`.
 - **Batch size** — a write larger than the server's `max_batch_size` is sent in
   chunks when the caller passes the size through `WriteOptions`,

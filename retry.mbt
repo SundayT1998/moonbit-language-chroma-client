@@ -4,6 +4,7 @@
 /// Retrying is never implicit: nothing is retried until a `RetryTransport`
 /// is built with `enabled: true`, so a plain client keeps the "one call, one
 /// request" behaviour.
+#derive(Eq, Debug)
 pub(all) struct RetryPolicy {
   /// Whether to retry at all. `false` makes the transport a pass-through.
   enabled : Bool
@@ -15,7 +16,7 @@ pub(all) struct RetryPolicy {
   max_delay_ms : Int32
   /// Multiplier applied to the delay after each attempt.
   backoff_factor : Double
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds a retry policy. `enabled` defaults to `false`, so the caller has

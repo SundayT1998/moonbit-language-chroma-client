@@ -37,7 +37,13 @@ async test "get_or_create_collection is idempotent" {
   guard chroma_endpoint() is Some(_) else { return }
   let client = live_client()
   let name = unique_name("idempotent")
-  defer (client.delete_collection_async(name) catch { _ => () })
+  // Wrapped so the cleanup still runs when the test is cancelled: the
+  // compiler rejects an async call reached straight from `defer`.
+  defer @async.protect_from_cancel() <| () => {
+    client.delete_collection_async(name) catch {
+      _ => ()
+    }
+  }
   let first = client.get_or_create_collection_async(name)
   // Without `get_or_create: true` the server answers 409 here, which is the
   // bug this asserts against.
@@ -51,7 +57,13 @@ async test "create_collection refuses a duplicate name" {
   guard chroma_endpoint() is Some(_) else { return }
   let client = live_client()
   let name = unique_name("duplicate")
-  defer (client.delete_collection_async(name) catch { _ => () })
+  // Wrapped so the cleanup still runs when the test is cancelled: the
+  // compiler rejects an async call reached straight from `defer`.
+  defer @async.protect_from_cancel() <| () => {
+    client.delete_collection_async(name) catch {
+      _ => ()
+    }
+  }
   ignore(client.create_collection_async(name))
   let error = try_async(() => ignore(client.create_collection_async(name)))
   match error {
@@ -169,6 +181,32 @@ async test "delete removes records by id and leaves the rest" {
 }
 
 ///|
+async test "delete refuses an empty $and instead of emptying the collection" {
+  guard chroma_endpoint() is Some(_) else { return }
+  // Measured against a live server: `POST /delete` with `{"where":{"$and":[]}}`
+  // answers `200 {"deleted": n}` and leaves the collection empty, because an
+  // empty conjunction matches everything. The caller's intent — a filter built
+  // from an empty operand list — was never "delete all of it", so the client
+  // has to refuse locally. That this test sees three records afterwards is the
+  // proof the request was never sent.
+  with_collection("delete-empty-and", (client, collection) => {
+    client.add_async(collection.id, [
+      Record::of_embedding("a", [1.0, 0.0]),
+      Record::of_embedding("b", [0.0, 1.0]),
+      Record::of_embedding("c", [1.0, 1.0]),
+    ])
+    let error = try_async(() => {
+      client.delete_async(
+        collection.id,
+        filter=Filter::new(where_clause=Some(where_and([]))),
+      )
+    })
+    assert_true(error is InvalidArgument(_))
+    assert_eq(client.count_async(collection.id), 3)
+  })
+}
+
+///|
 async test "upsert replaces an existing id" {
   guard chroma_endpoint() is Some(_) else { return }
   with_collection("upsert", (client, collection) => {
@@ -194,7 +232,13 @@ async test "list_collections includes the collection just created" {
   // between the create and the listing below.
   let client = isolated_client("list")
   let name = unique_name("list")
-  defer (client.delete_collection_async(name) catch { _ => () })
+  // Wrapped so the cleanup still runs when the test is cancelled: the
+  // compiler rejects an async call reached straight from `defer`.
+  defer @async.protect_from_cancel() <| () => {
+    client.delete_collection_async(name) catch {
+      _ => ()
+    }
+  }
   ignore(client.get_or_create_collection_async(name))
   let names : Array[String] = []
   for collection in client.list_collections_async() {
@@ -219,7 +263,13 @@ async test "count_collections counts the collections in the database" {
   // database nothing else touches makes the number this test's own.
   let client = isolated_client("count-collections")
   let name = unique_name("count-collections")
-  defer (client.delete_collection_async(name) catch { _ => () })
+  // Wrapped so the cleanup still runs when the test is cancelled: the
+  // compiler rejects an async call reached straight from `defer`.
+  defer @async.protect_from_cancel() <| () => {
+    client.delete_collection_async(name) catch {
+      _ => ()
+    }
+  }
   // The endpoint answers with a bare integer and, unlike
   // `collections/{id}/count`, over the whole database: create one collection
   // and the count has to include it.
@@ -233,7 +283,13 @@ async test "get_collection returns the collection just created" {
   guard chroma_endpoint() is Some(_) else { return }
   let client = live_client()
   let name = unique_name("get")
-  defer (client.delete_collection_async(name) catch { _ => () })
+  // Wrapped so the cleanup still runs when the test is cancelled: the
+  // compiler rejects an async call reached straight from `defer`.
+  defer @async.protect_from_cancel() <| () => {
+    client.delete_collection_async(name) catch {
+      _ => ()
+    }
+  }
   let created = client.get_or_create_collection_async(name)
   let fetched = client.get_collection_async(name).unwrap()
   // The lookup goes through the same `/collections/{id}` endpoint the create
@@ -248,7 +304,13 @@ async test "modify_collection renames and replaces metadata" {
   let client = live_client()
   let name = unique_name("modify")
   let renamed = unique_name("modify-renamed")
-  defer (client.delete_collection_async(renamed) catch { _ => () })
+  // Wrapped for the same reason as the other cleanups: cancelling the test
+  // must not cancel the delete that removes the collection.
+  defer @async.protect_from_cancel() <| () => {
+    client.delete_collection_async(renamed) catch {
+      _ => ()
+    }
+  }
   ignore(
     client.get_or_create_collection_async(
       name,
@@ -471,7 +533,13 @@ async test "create_collection sends the configuration it was given" {
   guard chroma_endpoint() is Some(_) else { return }
   let client = live_client()
   let name = unique_name("config")
-  defer (client.delete_collection_async(name) catch { _ => () })
+  // Wrapped so the cleanup still runs when the test is cancelled: the
+  // compiler rejects an async call reached straight from `defer`.
+  defer @async.protect_from_cancel() <| () => {
+    client.delete_collection_async(name) catch {
+      _ => ()
+    }
+  }
   // `configuration` is forwarded verbatim, so a space the server knows about
   // has to come back on the collection it created.
   let collection = client.create_collection_async(
@@ -631,6 +699,12 @@ async fn with_collection(
   let collection = client.create_collection_async(name)
   // Cleanup must run even when the body raises, otherwise a failing test
   // leaves a collection behind and the next run sees a different server.
-  defer (client.delete_collection_async(name) catch { _ => () })
+  // Wrapped so the cleanup still runs when the test is cancelled: the
+  // compiler rejects an async call reached straight from `defer`.
+  defer @async.protect_from_cancel() <| () => {
+    client.delete_collection_async(name) catch {
+      _ => ()
+    }
+  }
   body(client, collection)
 }

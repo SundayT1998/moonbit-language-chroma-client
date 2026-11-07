@@ -9,11 +9,12 @@
 ///
 /// `max_batch_size <= 0` means "send it as one request", which is the default
 /// and the behaviour every earlier version had.
+#derive(Eq, Debug)
 pub(all) struct WriteOptions {
   /// Largest number of records per request, when the caller knows the server's
   /// limit. `0` (the default) sends the whole batch at once.
   max_batch_size : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 /// Builds write options; `max_batch_size` defaults to "do not chunk".
@@ -291,6 +292,42 @@ pub fn normalize_where(clause : Json) -> Json {
       Json::object(wrapped)
     }
     _ => clause
+  }
+}
+
+///|
+/// Whether a `where` / `where_document` clause filters anything at all.
+///
+/// The counterpart of `normalize_where`: that one closes a clause Chroma would
+/// *misread*, this one recognizes a clause that reads as "match everything".
+/// An empty `$and` matches every record (measured against Chroma: a `delete`
+/// carrying it empties the collection and reports `{"deleted": n}`), so a
+/// filter built with `where_and([])` is the same hazard as no filter at all,
+/// only written down. `where_or([])` is the mirror image — it matches nothing —
+/// and `delete_body` has to refuse both.
+///
+/// A non-empty clause counts as a filter: `{"tag": {"$eq": "a"}}`,
+/// `{"$and": [..]}`, `{"a": .., "b": ..}` and even a malformed
+/// `{"$and": "x"}` are all the server's to judge. `$nor` and anything else
+/// that is not an object are the same: unknown, so not "empty".
+pub fn is_empty_clause(clause : Json) -> Bool {
+  match clause {
+    Json::Object(fields) => {
+      if fields.is_empty() {
+        return true
+      }
+      for entry in fields {
+        let (key, value) = entry
+        if key == "$and" || key == "$or" {
+          match value {
+            Json::Array(items) => if items.is_empty() { return true }
+            _ => ()
+          }
+        }
+      }
+      false
+    }
+    _ => false
   }
 }
 

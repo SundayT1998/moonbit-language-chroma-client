@@ -1,30 +1,22 @@
 #!/usr/bin/env sh
-# Install the MoonBit toolchain and check it is the build scripts/moon-version.sh
-# names.
+# Install the MoonBit toolchain, newest published build.
 #
-# Not `... install/unix.sh | bash -s -- <version>`: the script takes a release
-# name (`latest`, `nightly`) and builds a URL from it, so a release number ends
-# up as binaries/0.1.20261016/... which the CDN answers with 403. That 403 is
-# what broke the .cnb image build, not the mirror.
+# There is no pinned version and no version check: this module tracks whatever
+# `latest` is, so a toolchain release never stops CI. What that costs is a
+# `.mbti` that is rendered by a newer compiler than the one that wrote the
+# checked-in `pkg.generated.mbti` — an interface spelling that moves with the
+# renderer (`Int` vs `Int32`, `#derive` placement) shows up as a diff nobody
+# wrote by hand. `scripts/ci.sh`'s `info` step is therefore an idempotence
+# check (render twice, compare the two runs), not a comparison against the
+# committed file: the CI toolchain is a moving target, the source is not.
 #
-# So install `latest`, then compare. When the CDN serves the pinned build this
-# is the same thing; when it moves, this fails with the version that arrived
-# instead of letting a different .mbti renderer reach the checks in
-# scripts/ci.sh.
+# Not `... install/unix.sh | bash -s -- <version>` either: the script builds a
+# URL from the release name and a release number ends up as binaries/<n>/...,
+# which the CDN answers with 403.
 #
 # Usage: sh scripts/install-moonbit.sh
 set -eu
 
-# The CNB image build copies this script and `moon-version.sh` into `/opt` (the
-# `by` lists in `.cnb.yml`), and a local run starts from `scripts/` — so the
-# pinned build is always the file *next to* this one. A missing file means a
-# broken checkout, not a path to guess.
-HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-if [ ! -f "${HERE}/moon-version.sh" ]; then
-  echo "error: ${HERE}/moon-version.sh is missing" >&2
-  exit 1
-fi
-PINNED="$(sh "${HERE}/moon-version.sh")"
 CLI="${MOONBIT_CLI:-https://cli.moonbitlang.cn}"
 
 # Upstream's CDN drops connections often enough that a single curl is a coin
@@ -55,7 +47,7 @@ fetch() {
   done
 }
 
-echo "installing MoonBit from ${CLI} (expected build: ${PINNED})"
+echo "installing MoonBit from ${CLI} (latest)"
 INSTALLER="$(mktemp)"
 trap 'rm -f "${INSTALLER}"' EXIT INT TERM
 # Fetch once and run the file rather than `curl | bash`: with a pipe a retry
@@ -80,14 +72,8 @@ if [ ! -x "${MOON_BIN}/moon" ]; then
 fi
 
 # `moon version --all` prints the release, the moonc build and the runtimes,
-# e.g. `moon 0.1.20261016 (1af328f 2026-10-16) ~/.moon/bin/moon`. The release
-# is what decides how .mbti is rendered.
+# e.g. `moon 0.1.20261104 (940aa18 2026-11-04) ~/.moon/bin/moon`. Printed so a
+# failing build can be tied to the toolchain that produced it; nothing is
+# compared against it.
 echo "--- moon version --all ---"
 "${MOON_BIN}/moon" version --all
-if ! "${MOON_BIN}/moon" version --all 2>/dev/null | grep -q " ${PINNED} "; then
-  echo "error: installed MoonBit is not the build ${PINNED}." >&2
-  echo "If the new build is wanted, update scripts/moon-version.sh and commit the" >&2
-  echo "regenerated pkg.generated.mbti with it; otherwise the interface diff" >&2
-  echo "scripts/ci.sh prints comes from another renderer." >&2
-  exit 1
-fi

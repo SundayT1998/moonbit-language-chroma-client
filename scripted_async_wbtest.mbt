@@ -581,6 +581,67 @@ async test "AsyncHttpTransport::from_config carries Config::timeout_ms" {
 }
 
 ///|
+/// Sends one request through a real transport and hands back what it raised.
+///
+/// `send_async` is failable, so `try_async` (in `chroma_wbtest.mbt`) cannot be
+/// reused here: it takes a thunk. The `Decode` value is a marker that the call
+/// was expected to fail; a test that sees it knows the request went through.
+async fn try_async_request(
+  transport : AsyncHttpTransport,
+  request : Request,
+) -> ChromaError {
+  let f = async fn() -> Unit raise ChromaError {
+    ignore(transport.send_async(request)) catch {
+      error => raise ChromaError::Transport(error.to_string())
+    }
+  }
+  try_async(f)
+}
+
+///|
+async test "AsyncHttpTransport reads the internal headers before stripping them" {
+  // The two headers are the only place the deadline and the retry wait are
+  // written down, and the transport strips them on the way out. Reading them
+  // after the strip left both lookups empty, so every request went out with no
+  // timeout and no backoff — the settings were honoured in name only.
+  //
+  // A refused connection is enough to observe it: a short deadline turns the
+  // failure into "timed out after 50ms", while a deadline that was dropped
+  // cannot produce that message at all.
+  let transport = AsyncHttpTransport::new()
+  let request = Request::{
+    verb: Post,
+    // Port 1 is not listening, so the exchange fails immediately; the point is
+    // which error the transport reports, not whether the call succeeds.
+    url: "http://127.0.0.1:1/api/v2/heartbeat",
+    headers: Map::from_array([(TIMEOUT_HEADER, "50"), (RETRY_DELAY_HEADER, "5")]),
+    body: None,
+  }
+  let error = try_async_request(transport, request)
+  match error {
+    Transport(message) => assert_true(message.contains("timed out after 50ms"))
+    other => fail("the deadline never reached the socket: " + other.to_string())
+  }
+}
+
+///|
+async test "AsyncHttpTransport waits the delay it was handed" {
+  // The retry wait is a sleep in the transport; a header read after the strip
+  // meant it never slept, so `RetryTransport` retried back to back whatever
+  // its policy said. Both the read and the wait are needed to see any of it.
+  let transport = AsyncHttpTransport::new()
+  let request = Request::{
+    verb: Post,
+    url: "http://127.0.0.1:1/api/v2/heartbeat",
+    headers: Map::from_array([(RETRY_DELAY_HEADER, "60")]),
+    body: None,
+  }
+  let start = @env.now()
+  ignore(try_async_request(transport, request))
+  assert_true(@env.now() - start >= 60)
+}
+
+///|
 async test "sleep_async waits at least the requested delay" {
   // The bundled transport's retry wait, exercised without a socket: the point
   // is that `RetryTransport` never blocks and the transport does.

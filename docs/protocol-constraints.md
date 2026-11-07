@@ -160,9 +160,29 @@ client.delete(collection.id, filter=Filter::new(where_clause=Some(
 )))                                                                     // ok
 ```
 
-`limit` on a delete is only legal together with a clause, and only positive:
-`limit` alone would be "delete `limit` records, no idea which", which the
-server rejects. That combination is refused locally too.
+The rule is about what the clause *means*, not whether the field is set. Chroma
+reads an empty conjunction as "match everything", so this is the same delete
+with a filter-shaped disguise on:
+
+```
+{"where": {"$and": []}}     → 200 {"deleted": n}, collection now empty
+```
+
+Measured against `chromadb/chroma:latest`: `where_and([])` — what a caller gets
+from building a clause from an empty operand list — walks straight past a guard
+that only asks whether `where_clause` is `Some`, and empty the collection.
+`where_or([])` is the mirror image and matches nothing, which deletes the wrong
+records in a different way. So `delete_body` (`records.mbt`) asks
+`is_empty_clause` (`guard.mbt`) about both clauses, after `normalize_where`:
+
+- no `ids` and no clause that filters anything → `InvalidArgument`, nothing sent;
+- `limit` next to such a clause is refused for the same reason;
+- a clause that does filter — flat, wrapped in `$and` / `$or`, or even
+  malformed — is passed through, because that is the server's to judge.
+
+`limit` on a delete is only legal together with a clause that filters, and only
+positive: `limit` alone would be "delete `limit` records, no idea which", which
+the server rejects. That combination is refused locally too.
 
 ## 4. A `where` clause has exactly one spelling
 
