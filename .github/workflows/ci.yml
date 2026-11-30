@@ -17,22 +17,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The toolchain comes from the install scripts on
-      # https://www.moonbitlang.com/download/ rather than from a setup action:
-      # moonbitlang/setup-moonbit no longer resolves, which failed every job
-      # before the first check ran. install/unix.sh covers Linux and macOS and
-      # installs into $HOME/.moon; install/powershell.ps1 covers Windows and
-      # only updates PATH for future processes, so the runner's own PATH is
-      # extended by hand in both branches.
-      #
-      # The installer only publishes `latest` and `nightly`: a release number
-      # such as 0.1.20261016 403s, which is what broke the CNB image build.
-      # scripts/install-moonbit.sh therefore installs `latest` and asks for no
-      # particular build — the toolchain is not pinned, so a new release never
-      # stops CI. The checked-in `.mbti` may then be one renderer behind
-      # (`moon info` prints the builtin integer type as `Int` on 0.1.20261012
-      # and as `Int32` on 0.1.20261016), which is why scripts/ci.sh checks that
-      # `moon info` is idempotent instead of diffing against that file.
       - name: Install MoonBit
         shell: bash
         run: |
@@ -40,7 +24,7 @@ jobs:
             powershell -NoProfile -Command "Set-ExecutionPolicy RemoteSigned -Scope CurrentUser; irm https://cli.moonbitlang.com/install/powershell.ps1 | iex"
             echo "${USERPROFILE}/.moon/bin" >> "$GITHUB_PATH"
           else
-            MOONBIT_CLI=https://cli.moonbitlang.com sh scripts/install-moonbit.sh
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
             echo "${HOME}/.moon/bin" >> "$GITHUB_PATH"
           fi
 
@@ -61,22 +45,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The toolchain comes from the install scripts on
-      # https://www.moonbitlang.com/download/ rather than from a setup action:
-      # moonbitlang/setup-moonbit no longer resolves, which failed every job
-      # before the first check ran. install/unix.sh covers Linux and macOS and
-      # installs into $HOME/.moon; install/powershell.ps1 covers Windows and
-      # only updates PATH for future processes, so the runner's own PATH is
-      # extended by hand in both branches.
-      #
-      # The installer only publishes `latest` and `nightly`: a release number
-      # such as 0.1.20261016 403s, which is what broke the CNB image build.
-      # scripts/install-moonbit.sh therefore installs `latest` and asks for no
-      # particular build — the toolchain is not pinned, so a new release never
-      # stops CI. The checked-in `.mbti` may then be one renderer behind
-      # (`moon info` prints the builtin integer type as `Int` on 0.1.20261012
-      # and as `Int32` on 0.1.20261016), which is why scripts/ci.sh checks that
-      # `moon info` is idempotent instead of diffing against that file.
       - name: Install MoonBit
         shell: bash
         run: |
@@ -84,7 +52,7 @@ jobs:
             powershell -NoProfile -Command "Set-ExecutionPolicy RemoteSigned -Scope CurrentUser; irm https://cli.moonbitlang.com/install/powershell.ps1 | iex"
             echo "${USERPROFILE}/.moon/bin" >> "$GITHUB_PATH"
           else
-            MOONBIT_CLI=https://cli.moonbitlang.com sh scripts/install-moonbit.sh
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
             echo "${HOME}/.moon/bin" >> "$GITHUB_PATH"
           fi
 
