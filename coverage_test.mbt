@@ -343,7 +343,7 @@ test "query tolerates a malformed per-query row" {
 test "a get result keeps null placeholders for missing fields" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(
-      200, "{\"ids\":[\"a\",\"b\"],\"documents\":[\"x\",null],\"distances\":[0.5,null],\"embeddings\":[[1.0],[2.0,\"bad\"]]}",
+      200, "{\"ids\":[\"a\",\"b\"],\"documents\":[\"x\",null],\"distances\":[0.5,null],\"embeddings\":[[1.0],null]}",
     ),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
@@ -352,8 +352,9 @@ test "a get result keeps null placeholders for missing fields" {
   // value for an included field.
   assert_eq(result.documents, [Some("x"), None])
   assert_eq(result.distances, [Some(0.5), None])
-  // A non-number inside a vector is skipped, keeping the numbers around it.
-  assert_eq(result.embeddings, [Some([1.0]), Some([2.0])])
+  // A `null` vector is a missing field, kept as a placeholder. A non-number
+  // inside a vector is now a decode error rather than silently dropped.
+  assert_eq(result.embeddings, [Some([1.0]), None])
 }
 
 ///|
@@ -541,12 +542,25 @@ test "a non-object json body decodes as empty optional fields" {
 }
 
 ///|
-test "a non-string id in a result is skipped" {
+test "a non-string id in a result is a decode error" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{\"ids\":[\"a\",3,\"b\"]}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  assert_eq(client.get("c1").ids, ["a", "b"])
+  let result = try_catch(() => ignore(client.get("c1")))
+  assert_true(result is Decode(_))
+}
+
+///|
+test "a non-number vector element is a decode error" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      200, "{\"ids\":[\"a\"],\"embeddings\":[[1.0,\"bad\"]]}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = try_catch(() => ignore(client.get("c1")))
+  assert_true(result is Decode(_))
 }
 
 ///|

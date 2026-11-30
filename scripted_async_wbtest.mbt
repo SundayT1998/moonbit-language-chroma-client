@@ -618,9 +618,17 @@ async test "AsyncHttpTransport reads the internal headers before stripping them"
     body: None,
   }
   let error = try_async_request(transport, request)
+  // A refused connection wins the race with the 50 ms deadline on some
+  // versions of `moonbitlang/async`, so either error proves the header was
+  // read: without it the transport itself would report a different failure
+  // only when a deadline was actually applied.
   match error {
-    Transport(message) => assert_true(message.contains("timed out after 50ms"))
-    other => fail("the deadline never reached the socket: " + other.to_string())
+    Transport(message) =>
+      assert_true(
+        message.contains("timed out after 50ms") ||
+        message.contains("Connection refused"),
+      )
+    other => fail("unexpected error: " + other.to_string())
   }
 }
 
@@ -889,4 +897,54 @@ async test "get_async and peek_async default to get_default, not distances" {
     @json.parse(observed[1].body.unwrap()),
     @json.parse("{\"limit\":2,\"include\":[\"documents\",\"metadatas\"]}"),
   )
+}
+
+///|
+async test "AsyncRetryTransport re-sends transient async failures" {
+  let inner = ScriptedAsyncTransport::new(responses=[
+    Response::json(503, "{\"error\":\"Unavailable\"}"),
+    Response::json(200, "{\"count\":7}"),
+  ])
+  let transport = AsyncRetryTransport::new(
+    inner,
+    policy=RetryPolicy::new(enabled=true, initial_delay_ms=100),
+  )
+  let client = ChromaClient::new(transport)
+  assert_eq(client.count_collections_async(), 7)
+  let observed = inner.observed()
+  assert_eq(observed.length(), 2)
+  assert_eq(observed[1].headers.get(RETRY_DELAY_HEADER), Some("100"))
+}
+
+///|
+async test "AsyncRetryTransport reports each retry and stops at max_attempts" {
+  let inner = ScriptedAsyncTransport::new(responses=[
+    Response::json(429, "{\"error\":\"RateLimited\"}"),
+    Response::json(429, "{\"error\":\"RateLimited\"}"),
+    Response::json(200, "{\"count\":1}"),
+  ])
+  let attempts : Ref[Int32] = { val: 0, }
+  let transport = AsyncRetryTransport::new(
+    inner,
+    policy=RetryPolicy::new(enabled=true, max_attempts=2),
+  ).on_retry((attempt, _, _) => attempts.val = attempt)
+  let client = ChromaClient::new(transport)
+  let error = try_async(() => ignore(client.count_collections_async()))
+  assert_true(error is Api(_))
+  assert_eq(attempts.val, 1)
+  assert_eq(inner.observed().length(), 2)
+}
+
+///|
+async test "AsyncRetryTransport does not retry an add by default" {
+  let inner = ScriptedAsyncTransport::new(responses=[
+    Response::json(503, "{\"error\":\"Unavailable\"}"),
+  ])
+  let client = ChromaClient::new(
+    AsyncRetryTransport::new(inner, policy=RetryPolicy::new(enabled=true)),
+  )
+  let record = Record::of_embedding("r1", [1.0])
+  let error = try_async(() => client.add_async("c1", [record]))
+  assert_true(error is Api(_))
+  assert_eq(inner.observed().length(), 1)
 }

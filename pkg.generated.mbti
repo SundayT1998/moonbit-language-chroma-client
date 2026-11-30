@@ -8,7 +8,17 @@ import {
 }
 
 // Values
+pub const MAX_ERROR_BODY_BYTES : Int32 = 4096
+
 pub const MAX_RESPONSE_BYTES : Int32 = 33554432
+
+pub const MAX_RETRY_ATTEMPTS : Int32 = 10
+
+pub const MAX_RETRY_DELAY_MS : Int32 = 60000
+
+pub const MAX_SAFE_INT32 : Double = 2147483647.0
+
+pub const MIN_SAFE_INT32 : Double = -2147483648.0
 
 pub const PEEK_LIMIT : Int32 = 100
 
@@ -19,6 +29,8 @@ pub const TIMEOUT_HEADER : String = "x-chroma-timeout-ms"
 pub fn api_error(Int32, String) -> ChromaError
 
 pub fn append_query(String, Array[(String, String)]) -> String
+
+pub fn checked_int(Double, String) -> Int32 raise ChromaError
 
 pub fn debug_collection_config(CollectionConfig) -> @json.Json
 
@@ -133,6 +145,20 @@ pub fn AsyncHttpTransport::from_config(Config) -> TimeoutAsyncTransport[Self]
 pub fn AsyncHttpTransport::new() -> Self
 pub async fn AsyncHttpTransport::send_async(Self, Request) -> Response
 pub impl AsyncTransport for AsyncHttpTransport
+
+pub(all) struct AsyncRetryTransport[T] {
+  inner : T
+  policy : RetryPolicy
+  on_retry : ((Int32, Int32, ChromaError) -> Unit)?
+  retry_non_idempotent : Bool
+}
+pub fn[T] AsyncRetryTransport::new(T, policy? : RetryPolicy) -> Self[T]
+pub fn[T] AsyncRetryTransport::on_retry(Self[T], (Int32, Int32, ChromaError) -> Unit) -> Self[T]
+pub fn[T] AsyncRetryTransport::policy(Self[T]) -> RetryPolicy
+pub async fn[T : AsyncTransport] AsyncRetryTransport::send_async(Self[T], Request) -> Response
+pub fn[T] AsyncRetryTransport::with_non_idempotent_retry(Self[T]) -> Self[T]
+pub fn[T] AsyncRetryTransport::with_policy(Self[T], RetryPolicy) -> Self[T]
+pub impl[T : AsyncTransport] AsyncTransport for AsyncRetryTransport[T]
 
 pub(all) struct ChromaClient[T] {
   transport : T
@@ -317,7 +343,7 @@ pub(all) struct PreflightChecks {
   raw : @json.Json
 }
 pub fn PreflightChecks::equal(Self, Self) -> Bool
-pub fn PreflightChecks::from_json(@json.Json) -> Self
+pub fn PreflightChecks::from_json(@json.Json) -> Self raise ChromaError
 pub fn PreflightChecks::not_equal(Self, Self) -> Bool
 pub fn PreflightChecks::to_repr(Self) -> @debug.Repr
 
@@ -331,7 +357,7 @@ pub(all) struct QueryResult {
 }
 pub fn QueryResult::equal(Self, Self) -> Bool
 pub fn QueryResult::from_json(@json.Json) -> Self raise ChromaError
-pub fn QueryResult::from_query_json(@json.Json) -> Self
+pub fn QueryResult::from_query_json(@json.Json) -> Self raise ChromaError
 pub fn QueryResult::not_equal(Self, Self) -> Bool
 pub fn QueryResult::to_repr(Self) -> @debug.Repr
 
@@ -391,13 +417,26 @@ pub(all) struct RetryTransport[T] {
   inner : T
   policy : RetryPolicy
   on_retry : ((Int32, Int32, ChromaError) -> Unit)?
+  retry_non_idempotent : Bool
 }
 pub fn[T] RetryTransport::new(T, policy? : RetryPolicy) -> Self[T]
 pub fn[T] RetryTransport::on_retry(Self[T], (Int32, Int32, ChromaError) -> Unit) -> Self[T]
 pub fn[T] RetryTransport::policy(Self[T]) -> RetryPolicy
 pub fn[T : Transport] RetryTransport::send(Self[T], Request) -> Response raise
+pub fn[T] RetryTransport::with_non_idempotent_retry(Self[T]) -> Self[T]
 pub fn[T] RetryTransport::with_policy(Self[T], RetryPolicy) -> Self[T]
 pub impl[T : Transport] Transport for RetryTransport[T]
+
+pub(all) struct ScriptedAsyncTransport {
+  responses : Array[Response]
+  observed : @ref.Ref[Array[Request]]
+  cursor : @ref.Ref[Int32]
+}
+pub fn ScriptedAsyncTransport::last_request(Self) -> Request?
+pub fn ScriptedAsyncTransport::new(responses? : Array[Response]) -> Self
+pub fn ScriptedAsyncTransport::observed(Self) -> Array[Request]
+pub async fn ScriptedAsyncTransport::send_async(Self, Request) -> Response
+pub impl AsyncTransport for ScriptedAsyncTransport
 
 pub(all) struct TimeoutAsyncTransport[T] {
   inner : T

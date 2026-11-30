@@ -46,7 +46,7 @@ log "starting ${IMAGE}"
 # Chroma serves its v2 API on 8000 and needs no configuration for this use:
 # the default tenant/database already exist, and the tests create their own
 # collections.
-docker run -d --name "${CONTAINER}" -p "${PORT}:8000" \
+docker run -d --name "${CONTAINER}" -p "127.0.0.1:${PORT}:8000" \
   -e CHROMA_SERVER_HOST=0.0.0.0 \
   "${IMAGE}" >/dev/null
 
@@ -105,5 +105,12 @@ if ! CHROMA_ENDPOINT="${ENDPOINT}" moon test --target native --deny-warn -p Sund
   echo "    RUN moon update" >&2
   exit 1
 fi
+
+log "running cmd/main demo against the live server"
+# The demo is compiled by CI but only running it proves the end-to-end path
+# (real HTTP, columnar writes, cleanup) still works. Its "delete before create
+# and delete at the end" semantics make repeated runs safe.
+RUN_ID="${CHROMA_TEST_RUN_ID:-${CNB_BUILD_ID:-$$}}"
+moon run cmd/main --target native -- "${ENDPOINT}" "demo-${RUN_ID}"
 
 log "integration passed"

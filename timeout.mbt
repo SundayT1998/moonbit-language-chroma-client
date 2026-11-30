@@ -88,7 +88,9 @@ pub fn request_retry_delay_ms(request : Request) -> Int32? {
 /// Reads a non-negative millisecond count; `None` when the value is not one.
 fn parse_delay_ms(value : String) -> Int32? {
   let ms = @string.parse_int(value) catch { _ => return None }
-  if ms > 0 {
+  // A hostile or corrupt internal header must not ask for a 24-day wait;
+  // the same 60 s ceiling RetryPolicy uses applies here.
+  if ms > 0 && ms <= MAX_RETRY_DELAY_MS {
     Some(ms)
   } else {
     None

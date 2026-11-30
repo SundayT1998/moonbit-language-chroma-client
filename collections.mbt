@@ -9,6 +9,7 @@ pub fn[T : Transport] ChromaClient::list_collections(
   limit~ : Int32 = 0,
   offset~ : Int32 = 0,
 ) -> Array[Collection] raise ChromaError {
+  validate_limit_offset(Some(limit), Some(offset))
   let response = self.send_json(Get, self.list_collections_path(limit, offset))
   let items = match response {
     Json::Array(items) => items
@@ -191,8 +192,19 @@ fn is_uuid_v4(value : String) -> Bool {
       return false
     }
   }
-  // The version nibble of a v4 UUID is `4`; the server checks it.
-  chars[14] == '4'
+  // Both nibbles matter: the version is `4` and the variant must be one of
+  // `8/9/a/b`. Without the variant check, a collection *named* like a v4 UUID
+  // would be sent straight to `PUT /collections/{id}` and miss the real
+  // collection entirely.
+  chars[14] == '4' &&
+  (
+    chars[19] == '8' ||
+    chars[19] == '9' ||
+    chars[19] == 'a' ||
+    chars[19] == 'b' ||
+    chars[19] == 'A' ||
+    chars[19] == 'B'
+  )
 }
 
 ///|

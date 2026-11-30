@@ -110,8 +110,10 @@ pub fn MetadataValue::from_json(value : Json) -> MetadataValue? {
     Json::String(s) => Some(MString(s))
     Json::Number(n, ..) =>
       // Chroma round-trips integers and floats through the same JSON number
-      // type, so integral values are reported back as `MInt`.
-      if n == n.floor() && n.abs() < 9.007199254740992e15 {
+      // type, so integral values are reported back as `MInt` when they fit;
+      // a larger integer becomes `MFloat` rather than wrapping around to a
+      // negative value (the old `abs() < 2^53` check was far too wide).
+      if n == n.floor() && n >= MIN_SAFE_INT32 && n <= MAX_SAFE_INT32 {
         Some(MInt(n.to_int()))
       } else {
         Some(MFloat(n))

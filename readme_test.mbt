@@ -197,9 +197,9 @@ fn report(
 
 ///|
 let retrying_client : @chroma-client.ChromaClient[
-  @chroma-client.RetryTransport[@chroma-client.AsyncHttpTransport],
+  @chroma-client.AsyncRetryTransport[@chroma-client.AsyncHttpTransport],
 ] = @chroma-client.ChromaClient::new(
-  @chroma-client.RetryTransport::new(
+  @chroma-client.AsyncRetryTransport::new(
     @chroma-client.AsyncHttpTransport::new(),
     policy=@chroma-client.RetryPolicy::new(
       enabled=true,

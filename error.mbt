@@ -50,6 +50,10 @@ pub(all) struct ApiError {
 /// only one, or neither, so nothing here is treated as a hard decode failure
 /// and the raw body is always preserved.
 pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
+  // An error body is untrusted input. Keep a bounded prefix for diagnostics:
+  // a proxy can echo the request's Authorization header into an error page,
+  // and callers log `Show` output without expecting a multi-megabyte dump.
+  let body = truncate_error_body(body)
   let parsed = @json.parse(body.trim()) catch { _ => Json::null() }
   let fields = match parsed {
     Json::Object(fields) => Some(fields)
@@ -88,6 +92,16 @@ pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
 }
 
 ///|
+/// Keeps a bounded prefix of an untrusted error body for diagnostics.
+fn truncate_error_body(body : String) -> String {
+  if body.length() < MAX_ERROR_BODY_BYTES {
+    body
+  } else {
+    body[:MAX_ERROR_BODY_BYTES].to_owned()
+  }
+}
+
+///|
 /// Builds the error to raise for a non-2xx response.
 ///
 /// The body is probed for the Chroma error envelope; only when it carries
@@ -95,7 +109,7 @@ pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
 pub fn api_error(status : Int32, body : String) -> ChromaError {
   let parsed = ApiError::from_json(status, body)
   if parsed.error_code == "" && parsed.message == "" {
-    ChromaError::Status(status, body)
+    ChromaError::Status(status, truncate_error_body(body))
   } else {
     ChromaError::Api(parsed)
   }

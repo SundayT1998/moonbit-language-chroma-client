@@ -112,12 +112,14 @@ Some behaviour is not an endpoint but still has to be right:
   Chroma does not implement it, the transport does, and stripping it before
   reading it is how it used to be silently ignored: every request went out with
   no deadline at all.
-- **Retries** — `RetryTransport` retries 429 and 5xx according to a
-  `RetryPolicy`, announces each attempt through `on_retry`, and stamps the
-  delay as `x-chroma-retry-delay-ms`. It never sleeps itself; the bundled
+- **Retries** — `RetryTransport` (synchronous) and `AsyncRetryTransport`
+  (asynchronous) retry 429 and 5xx according to a `RetryPolicy`, announce each
+  attempt through `on_retry`, and stamp the delay as
+  `x-chroma-retry-delay-ms`. They never sleep themselves; the bundled
   `AsyncHttpTransport` reads that header and sleeps before sending, which is
   the only place a wait can happen without blocking a caller that has no
-  runtime. A 4xx is never retried.
+  runtime. A 4xx is never retried. `add` is not retried by default (a committed
+  insert would collide on replay); opt in with `with_non_idempotent_retry`.
 - **Errors** — non-2xx answers are decoded into `ApiError` (`status`,
   `error_code`, `message`, `details`, `body`); a body that is not a Chroma
   error envelope becomes `ChromaError::Status`.

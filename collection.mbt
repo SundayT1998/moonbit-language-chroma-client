@@ -58,11 +58,11 @@ fn with_default(value : Int32?, fallback : Int32) -> Int32 {
 
 ///|
 /// Reads an optional integer field.
-fn optional_int(json : Json, key : String) -> Int32? {
+fn optional_int(json : Json, key : String) -> Int32? raise ChromaError {
   match json {
     Json::Object(fields) =>
       match fields.get(key) {
-        Some(Json::Number(n, ..)) => Some(n.to_int())
+        Some(Json::Number(n, ..)) => Some(checked_int(n, key))
         _ => None
       }
     _ => None

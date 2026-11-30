@@ -25,6 +25,7 @@ import {
 options(
   targets: {
     "async_http_transport.mbt": [ "native", "wasm", "js" ],
+    "async_retry.mbt": [ "native", "wasm", "js" ],
     "chroma_wbtest.mbt": [ "native", "wasm", "js" ],
     "scripted_async_wbtest.mbt": [ "native", "wasm", "js" ],
     "scripted_transport_wbtest.mbt": [ "native", "wasm", "js" ],

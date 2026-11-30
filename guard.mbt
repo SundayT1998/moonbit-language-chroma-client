@@ -1,4 +1,24 @@
 ///|
+/// The largest `Int32` a JSON number can represent exactly.
+pub const MAX_SAFE_INT32 : Double = 2147483647.0
+
+///|
+/// The smallest `Int32` a JSON number can represent exactly.
+pub const MIN_SAFE_INT32 : Double = -2147483648.0
+
+///|
+/// Converts an untrusted JSON number to `Int32`, rejecting values outside the
+/// `Int32` range and non-finite values instead of silently wrapping.
+pub fn checked_int(number : Double, field : String) -> Int32 raise ChromaError {
+  if !number.is_finite() || number < MIN_SAFE_INT32 || number > MAX_SAFE_INT32 {
+    raise ChromaError::Decode(
+      field + " is outside the Int32 range: " + number.to_string(),
+    )
+  }
+  number.to_int()
+}
+
+///|
 /// How a write batch is split before it is sent.
 ///
 /// Chroma refuses a batch larger than the server's `max_batch_size` (it

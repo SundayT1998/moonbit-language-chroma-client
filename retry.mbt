@@ -32,24 +32,29 @@ pub fn RetryPolicy::new(
     enabled,
     max_attempts: if max_attempts < 1 {
       1
+    } else if max_attempts > MAX_RETRY_ATTEMPTS {
+      MAX_RETRY_ATTEMPTS
     } else {
       max_attempts
     },
-    initial_delay_ms: if initial_delay_ms < 0 {
-      0
-    } else {
-      initial_delay_ms
-    },
-    max_delay_ms: if max_delay_ms < 0 {
-      0
-    } else {
-      max_delay_ms
-    },
-    backoff_factor: if backoff_factor < 1.0 {
+    initial_delay_ms: clamp_delay(initial_delay_ms),
+    max_delay_ms: clamp_delay(max_delay_ms),
+    backoff_factor: if !backoff_factor.is_finite() || backoff_factor < 1.0 {
       1.0
     } else {
       backoff_factor
     },
+  }
+}
+
+///|
+fn clamp_delay(ms : Int32) -> Int32 {
+  if ms < 0 {
+    0
+  } else if ms > MAX_RETRY_DELAY_MS {
+    MAX_RETRY_DELAY_MS
+  } else {
+    ms
   }
 }
 
@@ -63,13 +68,30 @@ pub fn RetryPolicy::delay_ms(self : RetryPolicy, attempt : Int32) -> Int32 {
     delay = delay * self.backoff_factor
     index = index + 1
   }
-  let capped = if delay > self.max_delay_ms.to_double() {
-    self.max_delay_ms.to_double()
+  let ceiling = if self.max_delay_ms > MAX_RETRY_DELAY_MS {
+    MAX_RETRY_DELAY_MS.to_double()
+  } else if self.max_delay_ms < 0 {
+    0.0
   } else {
-    delay
+    self.max_delay_ms.to_double()
   }
-  capped.to_int()
+  let capped = if delay > ceiling { ceiling } else { delay }
+  if capped.is_finite() {
+    capped.to_int()
+  } else {
+    MAX_RETRY_DELAY_MS
+  }
 }
+
+///|
+/// The largest number of attempts a policy may request. A caller that builds
+/// `RetryPolicy` directly with `max_attempts = Int32::MAX_VALUE` would
+/// otherwise tie up the client in a near-infinite retry loop.
+pub const MAX_RETRY_ATTEMPTS : Int32 = 10
+
+///|
+/// The largest backoff delay a policy may request, in milliseconds (60 s).
+pub const MAX_RETRY_DELAY_MS : Int32 = 60000
 
 ///|
 /// A transport that re-sends requests the server answered with 429 or 5xx.
@@ -91,6 +113,10 @@ pub(all) struct RetryTransport[T] {
   inner : T
   policy : RetryPolicy
   on_retry : ((Int32, Int32, ChromaError) -> Unit)?
+  /// Whether to retry non-idempotent writes (`add`). Off by default: a server
+  /// that committed an `add` but answered 5xx would see the same ids again on
+  /// retry and answer duplicate-id 400, hiding any partial-write progress.
+  retry_non_idempotent : Bool
 }
 
 ///|
@@ -104,7 +130,7 @@ pub fn[T] RetryTransport::new(
   inner : T,
   policy~ : RetryPolicy = RetryPolicy::new(),
 ) -> RetryTransport[T] {
-  { inner, policy, on_retry: None, }
+  { inner, policy, on_retry: None, retry_non_idempotent: false, }
 }
 
 ///|
@@ -117,6 +143,18 @@ pub fn[T] RetryTransport::on_retry(
   handler : (Int32, Int32, ChromaError) -> Unit,
 ) -> RetryTransport[T] {
   { ..self, on_retry: Some(handler), }
+}
+
+///|
+/// Returns a copy that also retries non-idempotent writes such as `add`.
+///
+/// This is an explicit opt-in because a retry of `add` can collide with ids
+/// the first attempt already committed. The caller is responsible for using
+/// `upsert` to replay any tail recorded by `on_chunk`.
+pub fn[T] RetryTransport::with_non_idempotent_retry(
+  self : RetryTransport[T],
+) -> RetryTransport[T] {
+  { ..self, retry_non_idempotent: true, }
 }
 
 ///|
@@ -135,8 +173,16 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
   self,
   request,
 ) {
-  if !self.policy.enabled {
+  if !self.policy.enabled || !may_retry(request, self.retry_non_idempotent) {
     return self.inner.send(request)
+  }
+  // A caller can construct `RetryPolicy` directly (`pub(all)` fields) with
+  // values far past the constructor's clamps. Enforce the same ceiling at the
+  // use site so the loop cannot become an unbounded request stream.
+  let max_attempts = if self.policy.max_attempts > MAX_RETRY_ATTEMPTS {
+    MAX_RETRY_ATTEMPTS
+  } else {
+    self.policy.max_attempts
   }
   let mut attempt = 0
   let mut last : Response? = None
@@ -148,7 +194,7 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
   // every attempt then waited the ceiling instead of the backoff sequence.
   // Stamping a copy keeps each request's header a snapshot of its own wait.
   let mut next = request
-  while attempt < self.policy.max_attempts {
+  while attempt < max_attempts {
     let response = self.inner.send(next)
     // `last` keeps the final response so the loop can report it on the
     // last attempt without duplicating the error-building code.
@@ -157,7 +203,7 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
       return response
     }
     attempt = attempt + 1
-    if attempt >= self.policy.max_attempts {
+    if attempt >= max_attempts {
       break
     }
     let delay = self.policy.delay_ms(attempt - 1)
@@ -177,6 +223,20 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
     Some(response) => raise api_error(response.status, response.body)
     // `max_attempts` is clamped to at least 1, so the loop always runs.
     None => abort("retry loop never ran")
+  }
+}
+
+///|
+/// Whether a request may be re-sent at all. `add` uses POST like every other
+/// write, so the verb alone cannot distinguish an insert from an upsert: the
+/// path ends in `/add`, which is the one endpoint Chroma defines as failing
+/// on an id it has already stored. `GET`, `DELETE`, `PUT` and other `POST`s
+/// are safe to replay by default.
+fn may_retry(request : Request, retry_non_idempotent : Bool) -> Bool {
+  if retry_non_idempotent {
+    true
+  } else {
+    !request.url.has_suffix("/add")
   }
 }
 

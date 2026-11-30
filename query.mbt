@@ -93,7 +93,9 @@ pub fn QueryResult::from_json(json : Json) -> QueryResult raise ChromaError {
 /// Unlike `from_query_json`, the nested `ids` may legitimately be missing
 /// when the query matched nothing, so an absent field still means "no
 /// results" here.
-pub fn QueryResult::from_query_json(json : Json) -> QueryResult {
+pub fn QueryResult::from_query_json(
+  json : Json,
+) -> QueryResult raise ChromaError {
   let ids = string_array(first_row(optional_array(json, "ids")))
   let documents = optional_string_array(
     first_row(optional_array(json, "documents")),
@@ -122,12 +124,12 @@ fn first_row(value : Array[Json]) -> Array[Json] {
 }
 
 ///|
-fn string_array(values : Array[Json]) -> Array[String] {
+fn string_array(values : Array[Json]) -> Array[String] raise ChromaError {
   let out : Array[String] = []
   for value in values {
     match value {
       Json::String(s) => out.push(s)
-      _ => ()
+      _ => raise ChromaError::Decode("response contains a non-string id")
     }
   }
   out
@@ -167,7 +169,7 @@ fn metadata_array(values : Array[Json]) -> Array[Metadata] {
 }
 
 ///|
-fn embedding_array(values : Array[Json]) -> Array[Embedding?] {
+fn embedding_array(values : Array[Json]) -> Array[Embedding?] raise ChromaError {
   let out : Array[Embedding?] = []
   for value in values {
     match value {
@@ -176,7 +178,10 @@ fn embedding_array(values : Array[Json]) -> Array[Embedding?] {
         for item in items {
           match item {
             Json::Number(n, ..) => decoded.push(n)
-            _ => ()
+            _ =>
+              raise ChromaError::Decode(
+                "embedding contains a non-number element",
+              )
           }
         }
         out.push(Some(decoded))
@@ -226,7 +231,14 @@ fn query_body(
   offset : Int32?,
 ) -> Json raise ChromaError {
   validate_n_results(n_results)
-  validate_limit_offset(limit, offset)
+  // Query has no `limit` / `offset` on the wire: the old code validated them
+  // and then dropped them, so a caller using `with_limit` got an unfiltered
+  // search. Refuse them here so the mistake is visible at the call site.
+  if limit is Some(_) || offset is Some(_) {
+    raise ChromaError::InvalidArgument(
+      "query does not support limit/offset; use n_results for the result count and get for paging",
+    )
+  }
   let items : Array[Json] = []
   for embedding in embeddings {
     items.push(embedding_to_json(embedding))

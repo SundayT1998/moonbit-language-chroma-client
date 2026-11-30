@@ -11,8 +11,8 @@ nothing else — no Chroma server, no Docker. Install it with the official
 script for your system:
 
 ```bash
-# Linux & macOS, from the repository root
-sh scripts/install-moonbit.sh
+# Linux & macOS
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
 export PATH="$HOME/.moon/bin:$PATH"
 ```
 
@@ -28,10 +28,10 @@ moon version --all      # any build will do: nothing is pinned
 moon update
 ```
 
-`scripts/install-moonbit.sh` installs whatever `latest` is and checks nothing
-about which build arrived; CI runs the same script (`.github/workflows/ci.yml`,
-and `.cnb/Dockerfile` for CNB), so local and CI track the same moving toolchain
-instead of pinning one.
+The official install script installs whatever `latest` is and checks nothing
+about which build arrived; CI runs the same command
+(`.github/workflows/ci.yml`, and `.cnb/Dockerfile` for CNB), so local and CI
+track the same moving toolchain instead of pinning one.
 
 The module declares `preferred_target = "wasm"`, but `native` is the target CI
 uses for tests (the async transport needs a runtime that supports
@@ -222,9 +222,9 @@ second table.
   and review the `.mbti` diff. If the diff is empty, the change was not visible
   to users of the package — usually a safe refactor. If it is not empty, make
   sure every line of it is intended, and say so in the PR description.
-- **The toolchain is not pinned: install `latest`.** `scripts/install-moonbit.sh`
-  does that for you; a bare `curl | bash` is the same thing without the download
-  retries, so prefer the script. The cost of tracking `latest` is a `.mbti`
+- **The toolchain is not pinned: install `latest`.** The official
+  `curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash` does that for
+  you (use the PowerShell command above on Windows). The cost of tracking `latest` is a `.mbti`
   whose rendering moves with the compiler — `moon info` prints the same builtin
   integer type as `Int` on `0.1.20261012` and as `Int32` on `0.1.20261016` — so
   a local render may differ from the committed file. That is expected and not a

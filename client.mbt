@@ -49,16 +49,68 @@ fn[T] ChromaClient::database_prefix(self : ChromaClient[T]) -> String {
 /// value: `timeout_ms <= 0` stamps nothing at all.
 fn[T] ChromaClient::request_headers(
   self : ChromaClient[T],
-) -> Map[String, String] {
+) -> Map[String, String] raise ChromaError {
   let headers : Map[String, String] = { "content-type": "application/json" }
   for entry in self.config.headers {
     let (key, value) = entry
-    headers[key] = value
+    for c in value.to_array() {
+      if c == '\r' || c == '\n' || c == '\u{00}' {
+        raise ChromaError::InvalidArgument(
+          "header value for " + key + " contains CR, LF or NUL",
+        )
+      }
+    }
+    // `x-chroma-*` headers carry instructions to the transport, not to the
+    // server; a caller that sets one in `Config::headers` can make the
+    // bundled transport sleep for days or ignore a deadline entirely.
+    if !is_internal_header(key) {
+      headers[key] = value
+    }
+  }
+  // A token or basic-auth password over plaintext HTTP would be visible to
+  // every hop on the way to a remote server. Loopback is fine for local dev
+  // and tests; anything else needs HTTPS.
+  if headers.contains("authorization") &&
+    self.config.endpoint.has_prefix("http://") &&
+    !is_loopback_endpoint(self.config.endpoint) {
+    raise ChromaError::InvalidArgument(
+      "refusing to send credentials over plaintext HTTP; use an https:// endpoint",
+    )
   }
   if self.config.timeout_ms > 0 && !headers.contains(TIMEOUT_HEADER) {
     headers[TIMEOUT_HEADER] = self.config.timeout_ms.to_string()
   }
   headers
+}
+
+///|
+/// Whether a header name belongs to the client's internal transport contract.
+/// Callers cannot set these through `Config::headers`, so a misconfigured or
+/// hostile configuration cannot make a request sleep for days or drop its
+/// deadline.
+fn is_internal_header(name : String) -> Bool {
+  name.to_lower().has_prefix("x-chroma-")
+}
+
+///|
+/// Whether an endpoint points at the local machine, where plaintext HTTP
+/// credentials do not leave the host.
+fn is_loopback_endpoint(endpoint : String) -> Bool {
+  let rest = endpoint["http://".length():]
+  let authority = match rest.split_once("/") {
+    Some((prefix, _)) => prefix.to_owned()
+    None => rest.to_owned()
+  }
+  let host = match authority.split_once(":") {
+    Some((prefix, _)) => prefix.to_owned()
+    None => authority
+  }
+  match host.to_lower() {
+    "localhost" => true
+    "127.0.0.1" => true
+    "[::1]" => true
+    _ => false
+  }
 }
 
 ///|
@@ -108,19 +160,30 @@ fn[T : Transport] ChromaClient::send(
     ChromaError::Transport(_) as error => raise error
     error => raise ChromaError::Transport(error.to_string())
   }
+  // Guard before reading the body of an error: a hostile server or proxy can
+  // send gigabytes of HTML with a 500, and there is no reason to materialize
+  // more than a short diagnostic prefix of it.
+  guard_response_body(response)
   if response.status < 200 || response.status >= 300 {
     raise api_error(response.status, response.body)
   }
-  guard_response_body(response)
   response
 }
 
 ///|
+/// The largest error body kept for diagnostics. Error bodies are untrusted:
+/// a proxy may echo request headers (including credentials) into an error
+/// page, so the client keeps only a short prefix and never prints the rest.
+pub const MAX_ERROR_BODY_BYTES : Int32 = 4096
+
+///|
 /// Rejects a body the client refuses to materialize as JSON.
 ///
-/// The check lives outside `send`'s parse step so every decoding path shares
-/// it, and so error responses (which are short by construction) are never
-/// rejected for size before their message can be read.
+/// Every response — success or error — goes through this guard with the same
+/// ceiling, before any status handling or JSON parsing. The *stored* error
+/// body is capped much lower (`MAX_ERROR_BODY_BYTES`) by `ApiError::from_json`,
+/// so a large proxy error page cannot flood a caller's logs even though its
+/// status still reaches the caller.
 fn guard_response_body(response : Response) -> Unit raise ChromaError {
   if response.body.length() > MAX_RESPONSE_BYTES {
     raise ChromaError::Decode(
@@ -198,10 +261,10 @@ fn required_string(json : Json, key : String) -> String raise ChromaError {
 /// still decodes.
 fn decode_count(json : Json, endpoint : String) -> Int32 raise ChromaError {
   match json {
-    Json::Number(n, ..) => n.to_int()
+    Json::Number(n, ..) => checked_int(n, endpoint + " count")
     Json::Object(fields) =>
       match fields.get("count") {
-        Some(Json::Number(n, ..)) => n.to_int()
+        Some(Json::Number(n, ..)) => checked_int(n, endpoint + " count")
         Some(Json::String(s)) =>
           @string.parse_int(s) catch {
             _ =>

@@ -43,10 +43,10 @@ async fn[T : AsyncTransport] ChromaClient::send_async(
     ChromaError::Transport(_) as error => raise error
     error => raise ChromaError::Transport(error.to_string())
   }
+  guard_response_body(response)
   if response.status < 200 || response.status >= 300 {
     raise api_error(response.status, response.body)
   }
-  guard_response_body(response)
   response
 }
 
@@ -88,6 +88,7 @@ pub async fn[T : AsyncTransport] ChromaClient::list_collections_async(
   limit~ : Int32 = 0,
   offset~ : Int32 = 0,
 ) -> Array[Collection] raise ChromaError {
+  validate_limit_offset(Some(limit), Some(offset))
   let response = self.send_json_async(
     Get,
     self.list_collections_path(limit, offset),

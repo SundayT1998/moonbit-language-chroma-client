@@ -16,12 +16,22 @@ pub(all) struct PreflightChecks {
 
 ///|
 /// Reads a preflight response.
-pub fn PreflightChecks::from_json(json : Json) -> PreflightChecks {
+pub fn PreflightChecks::from_json(
+  json : Json,
+) -> PreflightChecks raise ChromaError {
   let max_batch_size = match json {
     Json::Object(fields) =>
       match fields.get("max_batch_size") {
-        Some(Json::Number(n, ..)) => Some(n.to_int())
-        Some(Json::String(s)) => Some(@string.parse_int(s) catch { _ => 0 })
+        Some(Json::Number(n, ..)) => Some(checked_int(n, "max_batch_size"))
+        Some(Json::String(s)) =>
+          Some(
+            @string.parse_int(s) catch {
+              _ =>
+                raise ChromaError::Decode(
+                  "max_batch_size is not a valid integer: " + s,
+                )
+            },
+          )
         _ => None
       }
     _ => None

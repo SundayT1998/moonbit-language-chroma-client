@@ -11,7 +11,7 @@
 
 name = "SundayT1998/chroma-client"
 
-version = "0.1.1"
+version = "0.1.2"
 
 readme = "README.mbt.md"
 
@@ -26,5 +26,5 @@ preferred_target = "wasm"
 description = "A Chroma vector database HTTP client for MoonBit: collections, records, queries and embeddings."
 
 import {
-  "moonbitlang/async@0.22.5",
+  "moonbitlang/async@0.22.11",
 }

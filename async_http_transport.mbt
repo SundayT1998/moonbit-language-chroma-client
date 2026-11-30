@@ -101,6 +101,8 @@ pub impl AsyncTransport for AsyncHttpTransport with fn send_async(self, request)
     Some(delay) => sleep_async(delay)
     None => ()
   }
+  // The whole exchange is inside the deadline: connecting is where most of a
+  // cancelled request's time goes, so timing only the read would miss it.
   let send = async fn() -> (@ah.Response, &@aio.Data) {
     @ah.request(
       request.url,
@@ -109,8 +111,6 @@ pub impl AsyncTransport for AsyncHttpTransport with fn send_async(self, request)
       payload,
     )
   }
-  // The whole exchange is inside the deadline: connecting is where most of a
-  // cancelled request's time goes, so timing only the read would miss it.
   let (response, response_body) = match timeout_ms {
     Some(timeout_ms) =>
       @async.with_timeout(
@@ -135,7 +135,25 @@ pub impl AsyncTransport for AsyncHttpTransport with fn send_async(self, request)
     // nothing.
     out_headers[key.to_string().to_lower()] = value
   }
-  { status: response.code, headers: out_headers, body: response_body.text(), }
+  // Measure in bytes: the client's guard counts characters, so a multi-byte
+  // UTF-8 body could exceed the byte limit before that guard noticed. The
+  // client's 32 MiB cap on success bodies and 4 KiB cap on error bodies are
+  // applied again there; this one stops an obviously oversized body here.
+  let body_bytes = response_body.binary()
+  if body_bytes.length() > MAX_RESPONSE_BYTES {
+    raise ChromaError::Decode(
+      "response body is " +
+      body_bytes.length().to_string() +
+      " bytes, above the " +
+      MAX_RESPONSE_BYTES.to_string() +
+      " byte limit",
+    )
+  }
+  {
+    status: response.code,
+    headers: out_headers,
+    body: @utf8.decode(body_bytes),
+  }
 }
 
 ///|

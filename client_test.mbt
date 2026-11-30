@@ -536,9 +536,10 @@ test "a non-positive timeout_ms stamps no deadline" {
 }
 
 ///|
-test "an explicit timeout header in Config::headers wins over timeout_ms" {
-  // Someone putting the header in by hand means it: the config value must not
-  // overwrite what they wrote.
+test "internal headers in Config::headers are ignored" {
+  // `x-chroma-*` headers are transport instructions, not caller configuration:
+  // accepting one would let a config make the bundled transport sleep for days
+  // or drop a deadline. The client's own timeout_ms still applies.
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{\"count\":0}"),
   ])
@@ -546,12 +547,19 @@ test "an explicit timeout header in Config::headers wins over timeout_ms" {
     transport,
     config=@chroma-client.Config::new(timeout_ms=750, headers={
       "x-chroma-timeout-ms": "42",
+      "x-chroma-retry-delay-ms": "2147483647",
     }),
   )
   ignore(client.count_collections())
   assert_eq(
     transport.last_request().unwrap().headers.get(@chroma-client.TIMEOUT_HEADER),
-    Some("42"),
+    Some("750"),
+  )
+  assert_eq(
+    transport.last_request().unwrap().headers.get(
+      @chroma-client.RETRY_DELAY_HEADER,
+    ),
+    None,
   )
 }
 
@@ -981,10 +989,10 @@ test "get sends the include set it was given" {
 }
 
 ///|
-test "a query forwards ids but not the paging window" {
-  // chroma-go's `WithIDs` restricts a query to a known set of records, which
-  // Chroma accepts as an `ids` array on the query body. `limit` / `offset`
-  // have no meaning on a query: the count is `n_results`.
+test "a query rejects a filter with limit or offset" {
+  // chroma-go's `WithIDs` restricts a query to a known set of records. `limit`
+  // / `offset` have no meaning on a query: the count is `n_results`, and the
+  // old code silently dropped them, so callers got an unfiltered search.
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{\"ids\":[[\"r1\"]]}"),
   ])
@@ -995,7 +1003,17 @@ test "a query forwards ids but not the paging window" {
     limit=Some(5),
     offset=Some(5),
   )
-  ignore(client.query_embeddings("c1", [[1.0, 0.0]], filter~))
+  let result = try_catch(() => {
+    ignore(client.query_embeddings("c1", [[1.0, 0.0]], filter~))
+  })
+  assert_true(result is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+  // Without paging, the same filter is forwarded as ids and where only.
+  let plain = @chroma-client.Filter::new(
+    ids=["r1", "r2"],
+    where_clause=Some(@chroma-client.where_eq("topic", MString("ai"))),
+  )
+  ignore(client.query_embeddings("c1", [[1.0, 0.0]], filter=plain))
   let text = transport.last_request().unwrap().body.unwrap()
   let body = @json.parse(text)
   assert_eq(required_array(body, "ids").length(), 2)

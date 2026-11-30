@@ -507,7 +507,7 @@ round-trip.
 ```moonbit nocheck
 ///|
 let retrying_client = ChromaClient::new(
-  RetryTransport::new(
+  AsyncRetryTransport::new(
     AsyncHttpTransport::new(),
     policy=RetryPolicy::new(
       enabled=true,
@@ -520,9 +520,10 @@ let retrying_client = ChromaClient::new(
 )
 ```
 
-`RetryTransport` wraps the synchronous `Transport` trait, so it composes with
-`MemoryTransport` or your own stack — put it around whatever transport you
-write. It never sleeps itself. Each retry is announced through
+`AsyncRetryTransport` wraps the asynchronous `AsyncTransport` trait, so it
+composes with `AsyncHttpTransport` and any other async transport you write;
+`RetryTransport` is its synchronous counterpart for `MemoryTransport` and
+custom synchronous stacks. Both never sleep themselves. Each retry is announced through
 `on_retry(attempt, delay_ms, error)`, and the delay is stamped on the request as
 `x-chroma-retry-delay-ms`; the bundled `AsyncHttpTransport` is what actually
 waits, before it sends. A transport that ignores the header just re-sends back

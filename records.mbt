@@ -172,7 +172,11 @@ pub fn Filter::with_metadata(
     // to its operand list keeps the shape flat instead of nesting `$and`s.
     Some(Json::Object(fields)) if fields.contains("$and") => {
       let operands = match fields.get("$and") {
-        Some(Json::Array(items)) => items
+        // Copy before appending: a `Json::Array` holds its elements by
+        // reference, so pushing into the array from an existing clause would
+        // mutate every filter sharing that clause — including filters already
+        // handed to `delete`.
+        Some(Json::Array(items)) => items.copy()
         _ => []
       }
       operands.push(where_eq(key, value))

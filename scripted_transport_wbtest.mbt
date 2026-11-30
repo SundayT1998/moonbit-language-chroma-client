@@ -12,58 +12,8 @@
 /// them are `*_wbtest.mbt` too.
 
 ///|
-/// Replays scripted responses and records every request, so the `_async`
-/// methods can be driven from a test without a server.
-///
-/// Requests are stored in a `Ref` because `send_async` takes `Self` by value:
-/// the recorded requests have to outlive the copy the trait method receives.
-struct ScriptedAsyncTransport {
-  responses : Array[Response]
-  observed : Ref[Array[Request]]
-  cursor : Ref[Int32]
-}
-
-///|
-/// Creates a `ScriptedAsyncTransport` that returns the given responses in
-/// order, then `{"status":200,"body":"{}"}` for every further request.
-fn ScriptedAsyncTransport::new(
-  responses~ : Array[Response] = [],
-) -> ScriptedAsyncTransport {
-  { responses, observed: { val: [], }, cursor: { val: 0, }, }
-}
-
-///|
-/// Returns the requests this transport has observed, in send order.
-fn ScriptedAsyncTransport::observed(
-  self : ScriptedAsyncTransport,
-) -> Array[Request] {
-  self.observed.val
-}
-
-///|
-/// Returns the last observed request, if any.
-fn ScriptedAsyncTransport::last_request(
-  self : ScriptedAsyncTransport,
-) -> Request? {
-  let observed = self.observed.val
-  if observed.length() > 0 {
-    Some(observed[observed.length() - 1])
-  } else {
-    None
-  }
-}
-
-///|
-impl AsyncTransport for ScriptedAsyncTransport with fn send_async(self, request) {
-  self.observed.val.push(request)
-  let index = self.cursor.val
-  self.cursor.val = index + 1
-  if index < self.responses.length() {
-    self.responses[index]
-  } else {
-    { status: 200, headers: {}, body: "{}", }
-  }
-}
+/// ScriptedAsyncTransport is now public API, defined in
+/// `scripted_async_transport.mbt`; the tests below keep using it as a double.
 
 ///|
 /// A transport that always raises a chosen error, so the client's
