@@ -194,10 +194,16 @@ test "an inner transport's parsed error is not flattened into Transport" {
 }
 
 ///|
-test "RetryTransport replaces the delay header on every attempt" {
-  // The header is recomputed per attempt rather than accumulated, so the
-  // second retry must show the second delay, not the first one added to it.
+test "every attempt carries its own delay, not the ceiling" {
+  // The header is a snapshot of the wait before *that* attempt. Stamping it on
+  // the caller's request instead of on a copy left every recorded request
+  // reading as the delay of the last retry — a `Request`'s header map is shared
+  // by reference, so the backoff sequence collapsed onto one value and the
+  // caller's own request came back mutated. Asserted on the whole sequence,
+  // because "recomputed per attempt" is exactly what the old test could not
+  // see: under the bug it held 400 everywhere and still looked per-attempt.
   let inner = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(503, "{\"error\":\"Unavailable\"}"),
     @chroma-client.Response::json(503, "{\"error\":\"Unavailable\"}"),
     @chroma-client.Response::json(503, "{\"error\":\"Unavailable\"}"),
     @chroma-client.Response::json(200, "{\"count\":1}"),
@@ -207,26 +213,29 @@ test "RetryTransport replaces the delay header on every attempt" {
       inner,
       policy=@chroma-client.RetryPolicy::new(
         enabled=true,
+        max_attempts=4,
         initial_delay_ms=100,
+        max_delay_ms=5000,
         backoff_factor=2.0,
       ),
     ),
   )
   assert_eq(client.count_collections(), 1)
   let observed = inner.observed()
-  assert_eq(observed.length(), 3)
-  // `MemoryTransport` records the request it was handed, and the retry loop
-  // mutates that very map between attempts, so both entries end up showing the
-  // delay of the *last* retry. That is a property of the double, not of the
-  // header: a real transport reads it when it sends. What this pins is that
-  // the delay is recomputed per attempt rather than accumulated.
+  assert_eq(observed.length(), 4)
+  // The first attempt is the call itself: it waits for nothing.
+  assert_eq(observed[0].headers.get(@chroma-client.RETRY_DELAY_HEADER), None)
   assert_eq(
     observed[1].headers.get(@chroma-client.RETRY_DELAY_HEADER),
-    Some("200"),
+    Some("100"),
   )
   assert_eq(
     observed[2].headers.get(@chroma-client.RETRY_DELAY_HEADER),
     Some("200"),
+  )
+  assert_eq(
+    observed[3].headers.get(@chroma-client.RETRY_DELAY_HEADER),
+    Some("400"),
   )
 }
 

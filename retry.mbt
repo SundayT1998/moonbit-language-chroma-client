@@ -82,6 +82,11 @@ pub fn RetryPolicy::delay_ms(self : RetryPolicy, attempt : Int32) -> Int32 {
 /// `TimeoutTransport` uses for deadlines. A transport that cannot wait and
 /// has no hook still sees the retried requests; it just sends them back to
 /// back.
+///
+/// Each attempt's header is a snapshot: the loop stamps a copy of the request
+/// rather than the caller's own, so the delay a transport reads is the wait
+/// before *its* attempt (100, 200, 400 ...) and not the value a later retry
+/// wrote back over it.
 pub(all) struct RetryTransport[T] {
   inner : T
   policy : RetryPolicy
@@ -135,8 +140,16 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
   }
   let mut attempt = 0
   let mut last : Response? = None
+  // The request that goes out next: the caller's, then one copy with the
+  // next attempt's delay stamped on it. `Request` is a struct whose `headers`
+  // field is shared by reference (a `Map` is), so writing the header on
+  // `request` would edit the caller's object *and* leave the value that was
+  // already handed to a transport reading as the delay of the last retry —
+  // every attempt then waited the ceiling instead of the backoff sequence.
+  // Stamping a copy keeps each request's header a snapshot of its own wait.
+  let mut next = request
   while attempt < self.policy.max_attempts {
-    let response = self.inner.send(request)
+    let response = self.inner.send(next)
     // `last` keeps the final response so the loop can report it on the
     // last attempt without duplicating the error-building code.
     last = Some(response)
@@ -153,9 +166,12 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
         handler(attempt, delay, api_error(response.status, response.body))
       None => ()
     }
-    // The header is recomputed per attempt rather than accumulated, so a
-    // transport always sees the delay of the retry it is about to make.
-    request.headers[RETRY_DELAY_HEADER] = delay.to_string()
+    // Recomputed per attempt rather than accumulated, so a transport always
+    // sees the delay of the retry it is about to make — on its own copy, so
+    // the delay of an earlier attempt cannot be overwritten under it.
+    let headers = next.headers.copy()
+    headers[RETRY_DELAY_HEADER] = delay.to_string()
+    next = { ..next, headers, }
   }
   match last {
     Some(response) => raise api_error(response.status, response.body)
