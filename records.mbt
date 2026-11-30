@@ -535,10 +535,11 @@ pub extend Filter with @debug.Debug::{to_repr}
 ///|
 /// Rejects record batches Chroma would refuse, before a request is built.
 ///
-/// Chroma answers 400 for an empty batch and for a blank id, and its
-/// add/upsert models make `embeddings` mandatory, so a batch whose records
-/// have no vectors is refused too. All of these are local mistakes with local
-/// fixes, so they are caught here instead of after a round-trip.
+/// Chroma answers 400 for an empty batch and for a blank id (including an id
+/// that is only whitespace), and its add/upsert models make `embeddings`
+/// mandatory, so a batch whose records have no vectors is refused too. All of
+/// these are local mistakes with local fixes, so they are caught here instead
+/// of after a round-trip.
 ///
 /// `require_embedding` is `false` for `update`, where omitting a field is how
 /// a caller says "change only what I passed".
@@ -574,7 +575,10 @@ fn validate_records_per_record(
   }
   let mut index = 0
   for record in records {
-    if record.id == "" {
+    // Chroma rejects a blank id with a generic 400; catch it here so the
+    // caller learns which index was wrong. Whitespace-only ids are just as
+    // unusable as an empty string.
+    if record.id.trim() == "" {
       raise ChromaError::InvalidArgument(
         "record at index " + index.to_string() + " has an empty id",
       )

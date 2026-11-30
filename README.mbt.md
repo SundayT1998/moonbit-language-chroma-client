@@ -578,8 +578,9 @@ than a 400 and a round-trip:
 
 - an empty `records` batch on `add` / `upsert` / `update`, or an `update` record
   with no document, embedding or metadata to patch;
-- a record with an empty `id`, or with neither a `document` nor an
-  `embedding` (and, on `add` / `upsert`, a document without a vector);
+- a record with an empty or whitespace-only `id`, or with neither a
+  `document` nor an `embedding` (and, on `add` / `upsert`, a document without
+  a vector);
 - an empty `embeddings` list, or more than one embedding, on
   `query_embeddings`;
 - `n_results <= 0`, a negative `limit` or `offset`, and a `delete` whose filter

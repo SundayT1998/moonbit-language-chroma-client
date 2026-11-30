@@ -67,12 +67,20 @@ test "a record with neither document nor embedding is rejected locally" {
 }
 
 ///|
-test "an empty record id is rejected locally" {
+test "an empty or whitespace-only record id is rejected locally" {
   let transport = @chroma-client.MemoryTransport::new()
   let client = @chroma-client.ChromaClient::new(transport)
-  let record = @chroma-client.Record::of_document("", "hello")
-  let result = try_catch(() => client.add("c1", [record]))
-  assert_true(result is InvalidArgument(_))
+  for id in ["", "   ", "\t\n"] {
+    let record = @chroma-client.Record::of_document(id, "hello")
+    let result = try_catch(() => client.add("c1", [record]))
+    match result {
+      InvalidArgument(message) => {
+        assert_true(message.contains("index 0"))
+        assert_true(message.contains("empty id"))
+      }
+      _ => fail("expected InvalidArgument for a blank id")
+    }
+  }
   assert_eq(transport.observed().length(), 0)
 }
 
