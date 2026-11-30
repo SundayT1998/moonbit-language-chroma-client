@@ -1,151 +1,140 @@
 # 项目缺口与安全审计（issue）
 
-本文记录把 [`docs/项目申报书.md`](项目申报书.md) 与当前实现逐项对照后的结论，以及一次只读的代码审计发现的问题和修复建议。本文不改代码，只作为后续排期和验收的依据。
+本文把 [`docs/项目申报书.md`](项目申报书.md) 与当前实现逐项对照，记录**当前工作树**中仍然存在的问题、修复建议与验收依据。本文不改实现代码，只作为后续排期和验收的依据。
 
-审计基线：`main` 分支 `5fbb695`；`moon update && moon test` 通过（258/258），`moon check --deny-warn` 通过。文中行号对应这一基线。
+审计基线：当前工作树（未参考 git 历史）。`sh scripts/ci.sh` 通过：278/278 测试、`moon check --deny-warn`、`moon fmt --check`、`moon info` 幂等检查、debug + release 构建均通过；core-path 覆盖率 95.8%（907/946 行，阈值 80%）。文中行号对应这一基线。
+
+> 上一轮审计中列出的 5 项数据正确性问题（批量 query 只返回第一行、get 结果不 padding、query 超长列静默截断、无 patch 字段的 update、空白 id）已逐项核实为**已修复**，有对应代码与测试，不再列为缺口。证据：`query.mbt:84-117` 两条解码路径都走 `pad_query_result`，`query.mbt:257` 拒绝第二个 query embedding，`guard.mbt:371-430` 对超长列抛 `Decode`，`records.mbt:124-138` 拒绝无 patch 的 update，`records.mbt:581-585` 拒绝空白 id。
 
 ## 已经核实为“已实现”的部分
 
-为避免把已完成的项误报为缺口，先列出核对过的内容：
-
-- 申报书列出的全部 v2 数据面端点均已实现，且每个公开方法都有同步 `xxx` 与异步 `xxx_async` 两个版本；逐端点的证据见 [`docs/chroma-api-coverage.md`](chroma-api-coverage.md)。
-- 列式写入补 `null`、查询结果定长化、`delete` 的空过滤器拦截、`where` 归一化、基于 preflight 的分块写入与 `PartialFailure` 都有代码和测试覆盖。
-- 自带的 `AsyncHttpTransport`、公开的同步 `MemoryTransport`、同步 retry/timeout 装饰器、真实服务器 CI 集成和 `cmd/main` 示例均存在。
+- 申报书列出的全部 v2 数据面端点均已实现，且每个公开方法都有同步 `xxx` 与异步 `xxx_async` 两个版本；逐端点证据见 [`docs/chroma-api-coverage.md`](chroma-api-coverage.md)。公开接口见 `pkg.generated.mbti:169-210`，sync/async 签名一一对应。
+- 四条非例行约束中的列式写入、分块写入 + `PartialFailure`、`where` 归一化 + 破坏性 `delete` 拦截、结果定长化都有代码和测试覆盖：`records.mbt:75-114`、`guard.mbt:196-253`、`records.mbt:439-491`、`query.mbt:84-117`。
+- 同步/异步双 transport 体系：`AsyncHttpTransport`、`AsyncRetryTransport`、`ScriptedAsyncTransport`、`TimeoutTransport`/`TimeoutAsyncTransport` 均已公开并导出到 `.mbti`。
+- 真实服务器 CI 集成、`cmd/main` 示例（含集成脚本中实际运行示例的步骤）、fmt/check/info/test/覆盖率/双构建质量门均已落实。
 - 申报书明确排除的项（`query_texts`、fork/search、`indexing_status`、租户管理、配置修改）属于有意不做，不是遗漏。
 
-下面的条目才是真正的缺口和问题。
+下面的条目才是当前仍存在的缺口和问题。
 
-## 一、未实现或不完整的部分
+## 一、数据正确性与过滤语义（高优先级）
 
-### 1. 没有异步 retry 装饰器（高优先级）
+### 1. `normalize_where` 把顶层 AND 变成 OR（高优先级，可能误删数据）
 
-- 现象：`RetryTransport` 只实现同步的 `Transport`（[retry.mbt:134](../retry.mbt#L134)），而自带的 `AsyncHttpTransport` 只实现 `AsyncTransport`（[async_http_transport.mbt:72](../async_http_transport.mbt#L72)）。所有 `*_async` 方法都要求 `T : AsyncTransport`。
-- 影响：README 的示例（[README.mbt.md:507](../README.mbt.md#L507)，编译副本 [readme_test.mbt:199](../readme_test.mbt#L199)）把 `AsyncHttpTransport` 包进 `RetryTransport` 后得到的客户端根本不能调用异步方法；README 同一段还声称“bundled `AsyncHttpTransport` 会实际等待”，但同步 retry 链到不了它。申报书的“同步/异步双 flavour”在 retry 这一层没有兑现。
-- 修复建议：新增 `pub(all) struct AsyncRetryTransport[T]` 实现 `AsyncTransport`，复用 `RetryPolicy` 和 `api_error`，在 `send_async` 里按状态重试；同时实现同步版异步版的 `on_retry` 与 `x-chroma-retry-delay-ms` 语义。修正 README/README 测试示例：要么展示 `AsyncRetryTransport` 包 `AsyncHttpTransport`，要么明确示例只适用于同步自定义 transport。
+- 现象：`normalize_where` 把顶层 `$and`/`$or` 之外的平铺 key 折进操作符的操作数列表（[guard.mbt:277-316](../guard.mbt#L277-L316)）。代码注释明确说明平铺 key 是合取语义，但 `{"$or":[A],"b":B}`（`A OR B` 之外还要求 `b`）被折叠为 `{"$or":[A,B]}`，即 `A OR B`。
+- 影响：`get`/`query` 返回不符合过滤条件的记录；`delete` 会删除调用方明确排除的记录。这是最严重的一类：静默、不可逆、且不是服务端能兜的约束。
+- 修复建议：只在操作符为 `$and` 时折叠平铺 key；`$or` 旁边的 key 应包成 `{"$and":[{"$or":[A]},{"b":B}]}` 或原样保留交服务端处理。补 `$or` + 平铺 key 的回归测试（现状只有 `$and` 测试，[guard_test.mbt:185-203](../guard_test.mbt#L185-L203)）。
 
-### 2. 异步内存脚本 transport 未公开
+### 2. `Filter::with_metadata` 丢掉已有 `$and` 对象里的其他 key（高优先级，可能误删数据）
 
-- 现象：同步 `MemoryTransport` 是公开 API（[request.mbt:58-98](../request.mbt#L58)），异步对应物只存在于白盒测试 [scripted_transport_wbtest.mbt](../scripted_transport_wbtest.mbt)，未出现在 [pkg.generated.mbti](../pkg.generated.mbti)。
-- 影响：宿主想用脚本化响应测试自己的异步调用链时，必须自己写一遍录制/回放逻辑。
-- 修复建议：把脚本结构提升到常规源文件，公开 `ScriptedAsyncTransport`（以及同步版的共用部分），保留 wbtest 中的行为测试；更新 `.mbti` 和 API 文档。
+- 现象：`Some(Json::Object(fields)) if fields.contains("$and")` 分支只复制 `$and` 的操作数数组并调用 `where_and(operands)`，丢弃对象里的其他顶层字段（[records.mbt:189-212](../records.mbt#L189-L212)）。
+- 场景：`Filter::new(where_clause=Some(@json.parse("{\"$and\":[A],\"b\":B}"))).with_metadata("c", MString("v"))` 得到 `{"$and":[A,c]}`，`b` 条件消失。
+- 影响：与 1 类似，构造出来的过滤条件比调用方想要的更宽，`delete` 会多删。手工写 `$and` 再叠加 metadata 的用户会中招，`normalize_where` 也无能恢复已丢的 key。
+- 修复建议：追加 metadata 条件时保留 `$and` 对象的其他键，把它们作为操作数包进新的 `$and`（例如 `{"$and":[A,{"b":B},{"c":...}]}`），或拒绝这种形状并提供明确的组合 API。补回归测试。
 
-### 3. 示例程序未被 CI 真正执行
+### 3. 明文 HTTP 的凭据检查可绕过（高优先级，凭据泄露）
 
-- 现象：`cmd/main` 实现了完整流程（[cmd/main/main.mbt:17-82](../cmd/main/main.mbt#L17)），但 [scripts/integration.sh:98](../scripts/integration.sh#L98) 只运行库测试；CI 其他步骤只编译该包。
-- 影响：示例的端到端路径（真实 HTTP、清理集合）即使退化，CI 也不会发现；申报书第 50 行要求的“跑通全流程”只靠人工验证。
-- 修复建议：在集成脚本里增加 `moon run cmd/main --target native -- "$ENDPOINT" <run-id>-demo`，把它放在库集成测试之后；示例已有的“先删后建/最后删除”语义保证可重复运行。
+- 现象：`request_headers` 用 `headers.contains("authorization")` 精确匹配（[client.mbt:73-79](../client.mbt#L73-L79)），但 `Config` 是 `pub(all)`，`with_header`/`with_headers` 按原名存储（[types.mbt:51-73](../types.mbt#L51-L73)），底层 `@ah.Headers` 是大小写不敏感的（[async_http_transport.mbt:86-90](../async_http_transport.mbt#L86-L90)）。相邻的内部 header 过滤已做 `to_lower()`（[client.mbt:91-93](../client.mbt#L91-L93)），此处不一致。
+- 场景：`Config::new(endpoint="http://example.com:8000").with_header("Authorization", "Bearer secret")`，或直接用 `Config` 结构字面量。
+- 影响：本地护栏不触发，token 以明文发往远端 HTTP 服务器；现有测试只覆盖小写拼写（[validation_test.mbt:287-297](../validation_test.mbt#L287-L297)）。
+- 修复建议：检查前对 header 名做大小写归一化（遍历 key 比较 `to_lower() == "authorization"`）；把 `x-chroma-*` 过滤与凭据检查都下沉到 `Config` 的构造/修改入口，使直接构造也难绕过；补大小写拼写与直接构造的测试。
 
-### 4. Copilot setup workflow 引用了不存在的文件
+### 4. 超过 60 秒的 timeout 被静默丢弃（高优先级）
 
-- 现象：[.github/workflows/copilot-setup-steps.yml:34](../.github/workflows/copilot-setup-steps.yml#L34) 调用 `sh scripts/install-moonbit.sh`，该脚本已在提交 `6180eb1` 中删除；[docs/CONTRIBUTING.md:15](CONTRIBUTING.md#L15) 也有同样的指引。
-- 影响：该 workflow 的 MoonBit 安装步骤必然失败；新贡献者按 CONTRIBUTING 操作会卡住。
-- 修复建议：把安装步骤改成与 [.github/workflows/ci.yml:20-29](../.github/workflows/ci.yml#L20) 一致的内联命令，并同步修正 CONTRIBUTING.md。
+- 现象：`request_headers` 把 `Config::timeout_ms` 原样写成 `x-chroma-timeout-ms`（[client.mbt:80-82](../client.mbt#L80-L82)），但 `request_timeout_ms` 调用的 `parse_delay_ms` 把 `> MAX_RETRY_DELAY_MS`（60000）当作无效值返回 `None`（[timeout.mbt:70-97](../timeout.mbt#L70-L97)）。60 s 是重试退避上限，不是请求 deadline 上限。
+- 场景：`Config::new().with_timeout_ms(120000)` 或 `TimeoutAsyncTransport::new(inner, 120000)` 配合 bundled `AsyncHttpTransport`。
+- 影响：配置了 2 分钟 deadline，实际请求**没有超时**，与用户意图相反。
+- 修复建议：deadline 使用独立的更大上限（或不设上限，只拒绝非正数/溢出）；把 retry-delay 与 timeout 的解析分开。补 120000 ms 的端到端 deadline 测试。
 
-## 二、安全与健壮性问题
+### 5. 默认重试会重发非幂等写（高优先级）
 
-本节按严重性排序。凡涉及不可信输入（服务器响应、代理、配置、调用方构造的 filter），都给出具体的失败场景与建议。
+- 现象：`may_retry` 只排除 URL 以 `/add` 结尾的请求（[retry.mbt:235-241](../retry.mbt#L235-L241)、[async_retry.mbt:69-70](../async_retry.mbt#L69-L70)），其他 POST 一律视为可重放。
+- 场景：(a) `delete` 带 `Filter(where_clause=..., limit=10)`：首次删 10 条后服务端回 5xx，重试再删 10 条；(b) `create_collection`（`get_or_create=false`）首次已提交后回 5xx，重试得到 409「已存在」；(c) `create_database` 同理。
+- 影响：静默多删数据，或对“本次调用自己创建的资源”报告误导性错误；文档称默认重发是安全的，与事实不符。
+- 修复建议：默认只重试 GET 与明确的幂等写（PUT/upsert/全量 update），把 DELETE 带 limit、create 类 POST 也列入默认不重试；保留显式 opt-in。补相应测试。
 
-### 高危
+## 二、健壮性与资源边界（中优先级）
 
-#### H1. 非 2xx 错误体无限制解析与打印
+### 6. 直接构造 `RetryPolicy` 可导致进程 abort（中优先级）
 
-- 证据：32 MiB 检查只对成功路径生效（[client.mbt:114](../client.mbt#L114)、[async.mbt:46](../async.mbt#L46)）；错误路径直接把 body 交给 `api_error`（[client.mbt:111-113](../client.mbt#L111)），`ApiError::from_json` 解析并保存完整原文（[error.mbt:52-87](../error.mbt#L52)），`Show` 实现会原样打印 body（[error.mbt:139-151](../error.mbt#L139)）。
-- 场景：恶意/被入侵的服务器或代理返回几 GB 的错误页，客户端在能报错之前就耗尽内存；若代理把请求头回显到错误页，token/Basic 凭据会被完整写进用户日志。
-- 建议：把 `guard_response_body` 提到状态判断之前，对所有响应体统一限额；`ApiError::from_json` 只保留截断后的 body（例如 4 KiB）用于诊断，不保存全文；`Show` 对 body 做脱敏/截断，并在文档里说明错误体不可信。
+- 现象：两个 retry transport 的 `send` 只钳制 `max_attempts` 上界（[retry.mbt:182-225](../retry.mbt#L182-L225)、[async_retry.mbt:74-100](../async_retry.mbt#L74-L100)）。`RetryPolicy` 是 `pub(all)`，调用方可绕过构造函数（[retry.mbt:24-48](../retry.mbt#L24-L48)）直接设 `max_attempts=0`，循环不执行，同步路径落到 `abort("retry loop never ran")`，异步路径同样 abort。
+- 影响：库调用触发不可恢复的进程终止，而不是返回 `ChromaError`。
+- 修复建议：使用处同时钳制下界（`max(1, ...)`）；补直接构造 `max_attempts=0` 的测试。
 
-#### H2. 响应限额在读取之后才执行
+### 7. 畸形 query 响应静默变空结果（中优先级）
 
-- 证据：自带 transport 用 `response_body.text()` 将整个响应读为字符串（[async_http_transport.mbt:130-138](../async_http_transport.mbt#L130)），客户端随后才检查长度（[client.mbt:124-134](../client.mbt#L124)）；限额常量在 [client.mbt:76](../client.mbt#L76)。
-- 场景：服务端持续流式输出，32 MiB 的客户端检查永远等不到——内存在检查前已被吃满。
-- 建议：在 transport 层先检查 `Content-Length`，并用带上限的流式读取（超过 `MAX_RESPONSE_BYTES` 立即中止）；客户端的检查保留作第二道防线。回复包体统一以字节数度量，避免 UTF-8 字符数与字节数混淆。
+- 现象：`first_row` 只在 `value[0]` 是 `Json::Array` 时返回该数组，否则返回 `[]`（[query.mbt:102-130](../query.mbt#L102-L130)）。`from_query_json` 对扁平响应 `{"ids":["r1"],"documents":["d1"]}` 读出空 ids，padding 还让空结果看起来完整。
+- 影响：服务端/代理返回形状不对的 200 响应时，真实命中被静默丢弃，调用方以为“查无结果”。
+- 修复建议：对非空但不是嵌套数组的字段抛 `Decode`；保留多向量请求已被本地拒绝的设计，并在 API 注释中明确。
 
-#### H3. 元数据整数转换越界
+### 8. 已提交的分块在响应解析失败时不被计入 `sent`（中优先级）
 
-- 证据：`MetadataValue::from_json` 对 `abs() < 9.007e15`（2^53）的“整数”一律 `to_int()` 成 `Int32`（[types.mbt:108-118](../types.mbt#L108)）。
-- 场景：服务器返回 `{"size": 5000000000}` 时得到溢出/回绕后的 `MInt`；调用方把结果写回会破坏已存数据。
-- 建议：转换前检查 `Int32` 的最小/最大值和数值有限性；越界时返回 `MFloat`，或在严格模式下抛 `Decode`。补一条 2^31 边界的单元测试。
+- 现象：`send_json` 先解析响应体，`sent` 只在闭包正常返回后推进（[guard.mbt:217-253](../guard.mbt#L217-L253)、[records.mbt:327-331](../records.mbt#L327-L331)）。服务端已接受第 2 块但代理返回 200 + 非 JSON 时，`PartialFailure.sent` 只算到第 1 块。
+- 影响：调用方按 `records[sent:]` 续传会重复写第 2 块（`add` 报重复 id，`upsert` 则产生误导性进度）。
+- 修复建议：把“HTTP 2xx 已确认”与“响应体可解析”分开——2xx 到达即推进 `sent`，解析失败单独报 `Decode`（或 `PartialFailure` 的 cause），让 `sent` 始终反映真正落库的前缀；补 200 + 非 JSON 的分块测试。
 
-#### H4. 非幂等写入被自动重试
+### 9. 响应体限额仍是“先读完整再检查”，且单位不是字节（中优先级）
 
-- 证据：`RetryTransport` 对 429/5xx 重试所有请求（[retry.mbt:151-175](../retry.mbt#L151)），包括 `add`（[records.mbt:266-281](../records.mbt#L266)）。
-- 场景：服务器已提交某次 `add`、但响应是 5xx（超时/代理故障），重试会重发同一批 id，最终以 duplicate-id 400 失败，并掩盖分块写入的 `PartialFailure` 进度信息。
-- 建议：默认只重试幂等方法（GET/DELETE/upsert/update 可按语义决定），`add` 默认不重试；若要重试非幂等写，必须要求显式开关并说明用 `upsert` 重放尾部，同时把重试与 `PartialFailure` 的 `sent` 语义打通。
+- 现象：`AsyncHttpTransport` 用 `@ah.request`/`read_all` 读完整响应后才检查 `MAX_RESPONSE_BYTES`（[async_http_transport.mbt:106-151](../async_http_transport.mbt#L106-L151)）；客户端侧的 `guard_response_body` 和 `truncate_error_body` 用 `String::length()` 计 UTF-16 码元而非字节（[client.mbt:187-197](../client.mbt#L187-L197)、[error.mbt:96-102](../error.mbt#L96-L102)），切片还可能切断 surrogate pair。
+- 场景：恶意服务端快速返回 500 MiB body；或 4096 个 emoji（约 8192 字节）的错误体。
+- 影响：内存在检查前被吃满；非 ASCII body 的实际上限是标称的两倍，截断可能产生非法字符串。
+- 修复建议：transport 层先查 `Content-Length`，用带上限的流式读取超限即中止；客户端侧统一用 `String::to_bytes().length()`；README 中“bytes”的表述与实现同步。
 
-### 中危
+### 10. 错误体原文可能被写进日志（中优先级）
 
-#### M1. `Filter::with_metadata` 修改共享的 JSON 状态
+- 现象：`ApiError::from_json` 保存最多 4 KiB 的原文前缀（[error.mbt:52-91](../error.mbt#L52-L91)），`Show` 在 `message` 为空时原样打印 body（[error.mbt:155-165](../error.mbt#L155-L165)）。代码注释已承认“代理把 Authorization 回显进错误页”的威胁，但只做了长度限制。
+- 场景：代理把请求头中的 Bearer token 回显进 502 页面且不带 JSON envelope。
+- 影响：调用方 `println(err)` 把凭据写入日志。
+- 修复建议：对常见凭据模式（Bearer/Basic）做脱敏后再保存/展示，或只保留解析出的 `error_code`/`message`、丢弃原文 `body` 字段的自动展示；文档明确错误体不可信。
 
-- 证据：[records.mbt:173-179](../records.mbt#L173) 从已有 clause 取出 `$and` 操作数数组后直接 `push`，没有复制；对比 `normalize_where` 的正确做法（[guard.mbt:279](../guard.mbt#L279)）。
-- 场景：`let f2 = f1.with_metadata("b", ...)` 会同时改掉 `f1`。若 `f1` 是复用给 `delete` 的基础过滤器，后续调用会悄悄扩大或改变破坏性操作的过滤条件。这直接违背申报书“本地拦截破坏性操作”的承诺。
-- 建议：`operands.copy()` 后再 push；补一条“派生 filter 不修改原 filter”的回归测试，覆盖 `get` 和 `delete` 两条路径。
+### 11. 可选列的错类型单元格静默变 `None`（中优先级）
 
-#### M2. 内部头可被覆盖，retry 等待不受 deadline 约束
+- 现象：`optional_string_array` 与 `optional_number_array` 对非 string / 非 number 的单元格 push `None`（[query.mbt:145-166](../query.mbt#L145-L166)），而 `string_array` 与 `embedding_array` 会抛 `Decode`。
+- 场景：`{"ids":["a"],"documents":[42],"distances":["0.1"]}`。
+- 影响：损坏的响应里真实数据静默消失，调用方看到 `None` 而不是错误。
+- 修复建议：类型不符的单元格抛 `Decode`，只对 JSON `null` 表示缺失；补测试。
 
-- 证据：配置头直接合并进请求头，不保留 `x-chroma-*` 前缀（[client.mbt:50-61](../client.mbt#L50)）；retry 睡眠发生在 `with_timeout` 包装之前（[async_http_transport.mbt:100-103](../async_http_transport.mbt#L100) 与 [114-128](../async_http_transport.mbt#L114)）；内部头的解析见 [timeout.mbt:70-96](../timeout.mbt#L70)。
-- 场景：配置里设置 `x-chroma-retry-delay-ms = 2147483647` 会让每个请求阻塞约 24 天，且不受超时限制。
-- 建议：在 `request_headers` 中拒绝/剥离保留前缀；把 retry 等待纳入 deadline 计时；内部头的数值解析加范围检查。
+### 12. 重试没有端到端预算（中优先级）
 
-#### M3. 重试策略与数值转换缺少上界
+- 现象：`AsyncHttpTransport` 每次 attempt 各自新建 `@async.with_timeout`，retry 的 sleep 在 deadline 之外（[async_http_transport.mbt:100-128](../async_http_transport.mbt#L100-L128)）；`RetryTransport` 只重发请求不累计时间。
+- 场景：`Config::timeout_ms = 30000`、最多 10 次重试时，backoff 等待约 35 s 加上 10×30 s 请求时间，总墙钟可达数分钟。
+- 影响：README/申报书语境下的“30 秒 deadline”名不副实。
+- 修复建议：把 retry 等待与所有 attempt 纳入同一个总预算；或明确把 `timeout_ms` 文档化为“单次请求超时”而非调用总时限。
 
-- 证据：`RetryPolicy` 是 `pub(all)`，构造函数只 clamp 下界（[retry.mbt:8-19](../retry.mbt#L8)、[31-53](../retry.mbt#L31)）；`max_attempts` 直接用于循环条件（[retry.mbt:151](../retry.mbt#L151)）。
-- 场景：调用方（或反序列化配置）直接构造 `max_attempts = 2147483647` 会导致近乎无限的请求。
-- 建议：构造函数和使用点都设硬上界（例如 attempts ≤ 10、delay ≤ 60 s）；把字段改为私有并提供受校验的 setter。
+## 三、本地校验的边界情况（低优先级）
 
-#### M4. 不可信响应里的数值转换未校验
+- **`delete` 空子句判断不对称**（[records.mbt:446-458](../records.mbt#L446-L458)、[guard.mbt:333-348](../guard.mbt#L333-L348)）：带 `ids` 时 `{"$or":[]}` 被直接发送、静默删不到任何东西；反过来 `{"$and":[],"b":...}` 被 `is_empty_clause` 误判为空而拒绝，尽管 `normalize_where` 本可折叠成合法过滤。建议：无论有无 ids 都拒绝 `$or: []`，并让空 `$and` 与其他键共存时先归一化再判断。
+- **`heartbeat_value` 取对象第一个任意字段当时间戳**（[client.mbt:349-379](../client.mbt#L349-L379)）：`{"elapsed":5}` 会返回 `5`。建议：只认文档字段名，或对重命名 envelope 施加更严格的形状检查。
+- **小数 count 被截断**（[guard.mbt:12-19](../guard.mbt#L12-L19)、[client.mbt:262-281](../client.mbt#L262-L281)）：`3.9` 被 `Double::to_int()` 静默变成 `3`。建议：非整数值抛 `Decode`。
+- **loopback 检测解析不完整**（[client.mbt:98-113](../client.mbt#L98-L113)）：`http://[::1]:8000` 被当作非本地，`http://localhost:8000@evil.com/` 被误判为本地。建议：用正确的 URL authority 解析（去 userinfo、识别 `[::1]`）。
 
-- 证据：`count` 解码（[client.mbt:199-218](../client.mbt#L199)）、集合字段（[collection.mbt:61-70](../collection.mbt#L61)）、preflight 的 `max_batch_size`（[preflight.mbt:19-29](../preflight.mbt#L19)）都直接 `Double.to_int()`。
-- 场景：代理返回 `{"count": 1e30}` 或 `NaN` 会得到回绕的计数，影响分页决策；伪造的 `max_batch_size` 可让客户端关掉分块，把大批量写入压成单个必然失败的请求。
-- 建议：所有外部数字先检查有限性和 `Int32` 范围，再转换；越界抛 `Decode` 而非静默使用垃圾值。
+## 四、文档漂移（低优先级，用户可见）
 
-#### M5. CI 供应链未固定
+- [README.mbt.md:639-641](../README.mbt.md#L639-L641) 仍称 `ScriptedAsyncTransport` 是“package-private”、位于 `scripted_transport_wbtest.mbt`；实际已公开在 [scripted_async_transport.mbt:11](../scripted_async_transport.mbt#L11) 并导出到 `.mbti`。
+- [README.mbt.md:570](../README.mbt.md#L570) 说“错误体在限额之前读取，长错误消息会完整到达调用方”，与已实现的 4 KiB 截断矛盾。
+- [README.mbt.md:735-736](../README.mbt.md#L735-L736) 说 query 的 `limit`/`offset` “still dropped”，而代码已改为本地拒绝（[query.mbt:244-252](../query.mbt#L244-L252)）。
+- [README.mbt.md:51-53](../README.mbt.md#L51-L53) 声称 native/wasm/js 都可运行，但 CI 质量门只在 native 上 check/test/build；跨平台声称未被验证（见 `scripts/ci.sh:24`、`moon.pkg` 的 `options(targets)`）。
+- `query.mbt:207-209` 的 API 文档仍说 query 的 `limit`/`offset` “not forwarded”，而代码已改为本地拒绝（[query.mbt:244-252](../query.mbt#L244-L252)）；README 正文已是“rejected locally”，所以滞后的是生成 API 文档所依赖的注释。
+- [README.mbt.md:647-649](../README.mbt.md#L647-L649) 列出的门禁步骤漏了 `update` 和 `docs`（[scripts/ci.sh:26](../scripts/ci.sh#L26)、[scripts/ci.sh:45-90](../scripts/ci.sh#L45-L90)），并把 `moon info` 步骤称为“freshness”，实际检查的是幂等性。
+- 覆盖率门排除了真实 socket transport `async_http_transport.mbt` 与 `cmd/main`（[scripts/coverage_gate.sh:53-56](../scripts/coverage_gate.sh#L53-L56)）：申报书的“核心路径 ≥ 80%”达标，但最容易出问题的 HTTP 层不在 unit 覆盖率内，只靠真服务器集成跑。cobertura 显示该文件的行覆盖率仅约 65%，恰好被排除。
+- `docs/issue.md`（本文）未从 README 的 Docs 列表（[README.mbt.md:10-23](../README.mbt.md#L10-L23)）链接，读者可能据旧结论排期；每次审计后应同步刷新本文。
 
-- 证据：[.github/workflows/ci.yml:20-29](../.github/workflows/ci.yml#L20)、[48-57](../.github/workflows/ci.yml#L48)、[scripts/ci.sh:45-50](../scripts/ci.sh#L45)、[scripts/integration.sh:24](../scripts/integration.sh#L24)、[.cnb/Dockerfile:11-14](../.cnb/Dockerfile#L11) 通过管道执行远程安装脚本，镜像使用 `latest`，依赖索引每次 `moon update`。
-- 场景：上游安装脚本或镜像被投毒时，CI 会以仓库权限执行被篡改的代码；`latest` 漂移也可能让构建突然失败。
-- 建议：CLI 与容器镜像按版本或 digest 固定；安装脚本 vendored 到仓库并校验 checksum；受保护分支上的依赖更新改为显式/定时流程，而非每次构建都拉取最新索引。
+## 五、验收产物与质量门未完全兑现（中低优先级）
 
-#### M6. 集成测试的 Chroma 服务暴露在所有网卡
+- **接口漂移检查与文档承诺不符**（[scripts/ci.sh:97-122](../scripts/ci.sh#L97-L122)）：脚本注释和 `docs/CONTRIBUTING.md:232-236` 声称 `moon info` 运行两次、比较两次结果，实际只运行一次并与工作树中已提交的 `.mbti` 比较。工具链故意不固定，`Int`/`Int32` 渲染差异会让 CI 在没有源码改动的情况下失败。另只检查根包 `pkg.generated.mbti`，未检查 `cmd/main/pkg.generated.mbti`。建议：按注释实现“跑两次再比较”，并把所有包的 `.mbti` 纳入检查；同步修正 CONTRIBUTING 的描述。
+- **示例进程的退出码不可信**（[cmd/main/main.mbt:30-35](../cmd/main/main.mbt#L30-L35)）：heartbeat 失败时捕获错误后直接 `return`，`moon run cmd/main ...` 以 0 退出，未做任何 create/write/query/cleanup。集成脚本 [scripts/integration.sh:114](../scripts/integration.sh#L114) 用退出码判定示例通过，无法区分“跑通全流程”和“服务端不可达”。建议：失败时以非零退出码结束；并用 `defer` 保证中途 raise 也清理集合。
+- **`PUT` 要求 UUID 的验收项只有 happy path**（[scripts/integration.sh](../scripts/integration.sh) 与 `chroma_wbtest.mbt:302-329`）：真服务器测试先把名字解析成 id 再 PUT，没有断言服务端对非 UUID 的 `400 ... not a valid UUIDv4`，也没有用 UUID 形状但 variant 错误的名字走 `is_uuid_v4` 分支（[collections.mbt:153-200](../collections.mbt#L153-L200)）。`docs/chroma-api-coverage.md:52-57` 声称该约束有 live-server 测试，实际没有。建议：补两条 live 断言（合法 UUID 名字跳过 GET；非 UUID/variant 错误名字走 GET 并成功返回），或更正文档措辞。
+- **编译/测试只覆盖 native**：所有门禁使用 `TARGET="native"`（[scripts/ci.sh:24](../scripts/ci.sh#L24)、[scripts/ci.sh:94](../scripts/ci.sh#L94)、[scripts/ci.sh:127](../scripts/ci.sh#L127)、[scripts/ci.sh:154-156](../scripts/ci.sh#L154-L156)），而 README 声称 native/wasm/js 均可运行；没有 wasm/js 的 check 或 build 门禁。
 
-- 证据：[scripts/integration.sh:49-51](../scripts/integration.sh#L49) 使用 `-p "${PORT}:8000"`，绑定 0.0.0.0 且无认证。
-- 场景：共享 runner 上的其他租户可直接读写/删除测试集合，导致集成测试随机失败或污染。
-- 建议：改成 `-p "127.0.0.1:${PORT}:8000"`。
+## 六、工程 hardening（低优先级）
 
-#### M7. 凭据可经明文 HTTP 发送，头部值未校验
+- `.github/workflows/ci.yml:24-27`、`.github/workflows/ci.yml:51-55` 通过管道安装 MoonBit CLI；`.cnb/Dockerfile:2-14` 使用 `cnbcool/default-dev-env:latest` 与多个 `curl | bash`；`scripts/integration.sh:24` 默认 `chromadb/chroma:latest`；`scripts/ci.sh:45-50` 每次 `moon update` 拉最新索引。上游安装脚本或镜像被投毒时，CI 会以仓库权限执行被篡改的代码；`latest` 漂移也可能让构建突然失败。
+- 建议：CLI 与容器镜像按版本或 digest 固定；安装脚本 vendored 到仓库并校验 checksum；依赖更新改为显式/定时流程。
 
-- 证据：`with_token` / `with_basic_auth` 把凭据挂到任意 `endpoint`（[types.mbt:31-46](../types.mbt#L31)）；配置头不做校验直接进请求（[client.mbt:50-61](../client.mbt#L50)）。
-- 场景：用户按 README 示例把 endpoint 指向非本机 `http://` 地址时，token/口令以明文上线；自定义 `Transport` 若不做 CRLF 过滤，含换行的头部值可能造成头注入。
-- 建议：对非 loopback 的 `http://` + 凭据组合给出警告或直接拒绝（提供显式 `allow_insecure` 开关）；在 `with_header` 中拒绝 CR/LF 和空字节；文档明确凭据只应走 HTTPS。
+## 七、建议修复顺序
 
-#### M8. UUID 形态判断不完整
-
-- 证据：`is_uuid_v4` 只检查 36 字符形状与版本位 `4`（[collections.mbt:157-196](../collections.mbt#L157)），命中就直接当 id 使用，跳过按名字查找。
-- 场景：名为 `00000000-0000-4000-0000-000000000001` 的集合传给 `modify_collection` 时，PUT 会打到这个 id 而不是同名集合。
-- 建议：同时校验 variant nibble（`8/9/a/b`）；更稳妥的做法是任何“名字”都先走 `get_collection`，只有显式声明“这是 id”时才跳过。
-
-### 低危
-
-#### L1. `list_collections` 的负数分页被静默丢弃
-
-- 证据：[collections.mbt:7-12](../collections.mbt#L7) 和 [302-316](../collections.mbt#L302) 只在 `> 0` 时附加参数，不做 `validate_limit_offset`。
-- 场景：调用者传入负数以为拿到了有界页，实际收到全部集合。
-- 建议：与 `get` 保持一致，负数抛 `InvalidArgument`。
-
-#### L2. query 的 `limit` / `offset` 被校验后忽略
-
-- 证据：query body 构造在 [query.mbt:207-240](../query.mbt#L207)，而 `append_filter` 从不发送这两个字段（[query.mbt:273-296](../query.mbt#L273)）；行为已写在注释里，但调用方容易忽略。
-- 场景：调用方用 `Filter::with_limit` 期望缩小搜索范围，实际得到未过滤集合的 `n_results` 条。
-- 建议：直接拒绝 query filter 上的 `limit`/`offset`（抛 `InvalidArgument`），或在公开文档与 API 注释中显著标注“仅 get 有效”。
-
-#### L3. 响应元素类型错误被静默跳过
-
-- 证据：`string_array` 跳过非字符串 id（[query.mbt:80-86](../query.mbt#L80)），`embedding_array` 跳过非数字向量元素（[query.mbt:170-188](../query.mbt#L170)）。
-- 场景：被篡改或损坏的响应 `ids: ["a", 123]` 返回 1 条结果而不报错，表现为“数据莫名缺失”。
-- 建议：遇到意外元素类型抛 `ChromaError::Decode`，并在测试中固定该行为。
-
-## 三、建议修复顺序
-
-1. 先修数据正确性风险：M1（共享数组）、H3（整数越界）、M4（数值转换）、L3（静默丢元素）。
-2. 再修资源与数据安全：H1、H2（响应体限额）、H4（重试非幂等写）、M2/M3（内部头与重试上界）。
-3. 补齐承诺：1（异步 retry + 修正 README）、2（公开异步脚本 transport）、3（CI 跑示例）、4（Copilot workflow / CONTRIBUTING）。
-4. 最后做工程 hardening：M5（CI 固定版本）、M6（绑定 loopback）、M7（凭据与头部校验）、M8（UUID variant）、L1/L2（参数语义）。
+1. **数据正确性 / 凭据安全**：一.1（`normalize_where`）、一.2（`with_metadata` 丢键）、一.3（明文凭据）、一.4（>60s timeout）、一.5（非幂等重试）。前两项可直接误删数据，优先修。
+2. **健壮性与资源边界**：二.6（`max_attempts=0` abort）、二.7（畸形 query 行）、二.8（分块 `sent` 准确性）、二.9（响应体限额/字节单位）、二.10（错误体脱敏）、二.11（错类型列）、二.12（端到端预算）。
+3. **本地校验、文档与验收门**：三的边界情况、四的 README 漂移，以及五的接口漂移检查、示例退出码、UUID live 断言、跨平台门禁。
+4. **工程 hardening**：六的 CI 固定版本与镜像。
 
 每修一项都应同步补测试，并按 [`docs/CONTRIBUTING.md`](CONTRIBUTING.md) 的门禁运行 `moon fmt --check` / `moon check --deny-warn` / `moon test` / `moon info` / 覆盖率门槛；涉及线格式的改动还要跑 `scripts/integration.sh`。

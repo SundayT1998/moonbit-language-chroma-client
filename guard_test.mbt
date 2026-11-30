@@ -201,6 +201,43 @@ test "a top-level key next to $and is folded into the operand list" {
 }
 
 ///|
+test "a top-level key next to $or is conjoined, not folded into the OR" {
+  // `{"$or": [a], "b": ..}` means `(a OR ..) AND b`. Folding `b` into the
+  // OR operands would match records where only `b` holds, so a delete with
+  // this filter would remove records the caller explicitly excluded.
+  let clause = @json.parse("{\"$or\":[{\"a\":{\"$eq\":1}}],\"b\":{\"$eq\":2}}")
+  let normalized = @chroma-client.normalize_where(clause)
+  let outer = match normalized {
+    Json::Object(fields) => {
+      assert_eq(fields.length(), 1)
+      fields.get("$and").unwrap()
+    }
+    _ => fail("expected an $and wrapper")
+  }
+  let operands = match outer {
+    Json::Array(items) => items
+    _ => fail("expected an $and operand list")
+  }
+  assert_eq(operands.length(), 2)
+  match operands[0] {
+    Json::Object(fields) => {
+      assert_eq(fields.length(), 1)
+      match fields.get("$or").unwrap() {
+        Json::Array(items) => assert_eq(items.length(), 1)
+        _ => fail("expected an $or operand list")
+      }
+    }
+    _ => fail("expected the $or clause as the first operand")
+  }
+  assert_true(operands[1] == @json.parse("{\"b\":{\"$eq\":2}}"))
+  // The original clause is left untouched for the caller too.
+  match clause {
+    Json::Object(fields) => assert_eq(fields.length(), 2)
+    _ => fail("expected the original object")
+  }
+}
+
+///|
 test "normalize_where leaves a well-formed clause alone" {
   let clause = @json.parse(
     "{\"$and\":[{\"a\":{\"$eq\":1}},{\"b\":{\"$eq\":2}}]}",
@@ -230,15 +267,22 @@ test "a where clause is normalized on the way out of get and delete" {
   )
   for request in transport.observed() {
     let body = @json.parse(request.body.unwrap())
-    // `get` also carries `include`, so look at the clause itself: only the
-    // operator survives at the top level, the plain key moved inside it.
+    // `get` also carries `include`, so look at the clause itself: `$or` and
+    // the flat key are conjoined, not merged into the OR operands.
     let clause = required_object(body, "where")
     let fields = match clause {
       Json::Object(fields) => fields
       _ => fail("expected a JSON object clause")
     }
     assert_eq(fields.length(), 1)
-    assert_eq(required_array(clause, "$or").length(), 2)
+    let outer = required_array(clause, "$and")
+    assert_eq(outer.length(), 2)
+    match outer[0] {
+      Json::Object(or_fields) =>
+        assert_eq(required_array(Json::object(or_fields), "$or").length(), 1)
+      _ => fail("expected the $or clause as the first operand")
+    }
+    assert_true(outer[1] == @json.parse("{\"b\":{\"$eq\":2}}"))
   }
 }
 

@@ -588,6 +588,23 @@ async test "TimeoutAsyncTransport passes requests through when disabled" {
 }
 
 ///|
+async test "a deadline beyond the backoff ceiling reaches an async request" {
+  // 60 s is the retry-backoff ceiling, not a deadline ceiling. A
+  // two-minute deadline must make it to the request intact.
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{\"count\":0}"),
+  ])
+  let client = ChromaClient::new(
+    transport,
+    config=Config::new(timeout_ms=120000),
+  )
+  ignore(client.count_collections_async())
+  let request = transport.last_request().unwrap()
+  assert_eq(request.headers.get(TIMEOUT_HEADER), Some("120000"))
+  assert_eq(request_timeout_ms(request), Some(120000))
+}
+
+///|
 async test "AsyncHttpTransport::from_config carries Config::timeout_ms" {
   let transport = AsyncHttpTransport::from_config(Config::new(timeout_ms=4321))
   assert_eq(transport.timeout_ms(), 4321)

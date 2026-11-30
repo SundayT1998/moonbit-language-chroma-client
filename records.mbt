@@ -186,6 +186,12 @@ pub fn Filter::new(
 /// ("Invalid where clause") rather than intersecting them. Calling it twice
 /// with the *same* key works too: the two tests end up as separate conjuncts
 /// and nothing is overwritten.
+///
+/// A hand-written `$and` clause may carry sibling keys next to its operand
+/// list (`{"$and": [A], "b": B}`). Those siblings are conditions too: they
+/// become additional operands of the new `$and` instead of being discarded,
+/// which would widen the filter — and could delete records the caller meant
+/// to exclude.
 pub fn Filter::with_metadata(
   self : Filter,
   key : String,
@@ -202,6 +208,17 @@ pub fn Filter::with_metadata(
         // handed to `delete`.
         Some(Json::Array(items)) => items.copy()
         _ => []
+      }
+      // `$and` is not the only key in the object: every sibling is a condition
+      // that must survive. Wrapping each as an operand keeps the conjunction
+      // Chroma reads and loses nothing.
+      for entry in fields {
+        let (name, condition) = entry
+        if name != "$and" {
+          let wrapped : Map[String, Json] = Map([])
+          wrapped[name] = condition
+          operands.push(Json::object(wrapped))
+        }
       }
       operands.push(where_eq(key, value))
       where_and(operands)

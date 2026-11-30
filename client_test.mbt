@@ -1177,6 +1177,25 @@ test "request_timeout_ms reads the deadline and ignores junk" {
 }
 
 ///|
+test "request_timeout_ms keeps deadlines above the retry backoff ceiling" {
+  // MAX_RETRY_DELAY_MS (60 s) caps retry backoff, not request deadlines. A
+  // two-minute timeout must survive the header round-trip or the request
+  // would have no deadline at all.
+  let timed = @chroma-client.Request::{
+    verb: Get,
+    url: "http://localhost/api/v2/heartbeat",
+    headers: Map::from_array([(@chroma-client.TIMEOUT_HEADER, "120000")]),
+    body: None,
+  }
+  assert_eq(@chroma-client.request_timeout_ms(timed), Some(120000))
+  let too_large = {
+    ..timed,
+    headers: Map::from_array([(@chroma-client.TIMEOUT_HEADER, "120001")]),
+  }
+  assert_eq(@chroma-client.request_timeout_ms(too_large), Some(120001))
+}
+
+///|
 test "without_internal_headers strips the transport-only headers" {
   // Both headers are addressed to the transport; a proxy in front of Chroma is
   // free to reject an unknown one, so a real transport sends the stripped copy.
@@ -1268,6 +1287,26 @@ test "with_metadata does not mutate the filter it was called on" {
     Some(
       @json.parse(
         "{\"$and\":[{\"a\":{\"$eq\":\"1\"}},{\"b\":{\"$eq\":\"2\"}}]}",
+      ),
+    ),
+  )
+}
+
+///|
+test "with_metadata keeps sibling keys of a hand-written $and" {
+  // `{"$and": [A], "b": B}` is a conjunction of A and B. Dropping `b` when
+  // appending the metadata condition would widen the filter and could make a
+  // delete remove records the caller excluded.
+  let filter = @chroma-client.Filter::new(
+    where_clause=Some(
+      @json.parse("{\"$and\":[{\"a\":{\"$eq\":1}}],\"b\":{\"$eq\":2}}"),
+    ),
+  ).with_metadata("c", MInt(3))
+  assert_eq(
+    filter.where_clause,
+    Some(
+      @json.parse(
+        "{\"$and\":[{\"a\":{\"$eq\":1}},{\"b\":{\"$eq\":2}},{\"c\":{\"$eq\":3}}]}",
       ),
     ),
   )

@@ -296,6 +296,36 @@ test "credentials over plaintext HTTP to a remote host are refused" {
 }
 
 ///|
+test "credentials with any header casing over plaintext HTTP are refused" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new(endpoint="http://example.com:8000").with_header(
+      "Authorization", "Bearer secret",
+    ),
+  )
+  let result = try_catch(() => ignore(client.count_collections()))
+  assert_true(result is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "credentials in a directly built Config over plaintext HTTP are refused" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let config : @chroma-client.Config = {
+    endpoint: "http://example.com:8000",
+    tenant: "default_tenant",
+    database: "default_database",
+    headers: { "AUTHORIZATION": "Bearer secret" },
+    timeout_ms: 30000,
+  }
+  let client = @chroma-client.ChromaClient::new(transport, config~)
+  let result = try_catch(() => ignore(client.count_collections()))
+  assert_true(result is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
 test "list_collections rejects a negative page" {
   let transport = @chroma-client.MemoryTransport::new()
   let client = @chroma-client.ChromaClient::new(transport)

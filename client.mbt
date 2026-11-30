@@ -70,7 +70,7 @@ fn[T] ChromaClient::request_headers(
   // A token or basic-auth password over plaintext HTTP would be visible to
   // every hop on the way to a remote server. Loopback is fine for local dev
   // and tests; anything else needs HTTPS.
-  if headers.contains("authorization") &&
+  if has_authorization_header(headers) &&
     self.config.endpoint.has_prefix("http://") &&
     !is_loopback_endpoint(self.config.endpoint) {
     raise ChromaError::InvalidArgument(
@@ -81,6 +81,24 @@ fn[T] ChromaClient::request_headers(
     headers[TIMEOUT_HEADER] = self.config.timeout_ms.to_string()
   }
   headers
+}
+
+///|
+/// Whether the request carries a credential header.
+///
+/// HTTP header names are case-insensitive, and `@ah.Headers` uses a
+/// case-insensitive key type, so `Authorization`, `AUTHORIZATION` and any
+/// other spelling all identify the same credential. Checking one exact
+/// spelling let a caller bypass the plaintext-HTTP guard by setting the
+/// header with different casing (or by constructing `Config` directly).
+fn has_authorization_header(headers : Map[String, String]) -> Bool {
+  for entry in headers {
+    let (name, _) = entry
+    if name.to_lower() == "authorization" {
+      return true
+    }
+  }
+  false
 }
 
 ///|

@@ -66,17 +66,36 @@ pub extend TimeoutTransport with Transport::{send}
 /// parsing lives here next to the header's definition rather than in every
 /// transport. A malformed value is treated as "no deadline": the header is an
 /// internal contract, and a garbage one means the wrapper was misused rather
-/// than that the caller wants a zero deadline.
+/// than that the caller wants a zero deadline. Unlike retry backoff, a
+/// deadline has no upper bound: `MAX_RETRY_DELAY_MS` is a backoff ceiling,
+/// not a limit on how long a request may run.
 pub fn request_timeout_ms(request : Request) -> Int32? {
   match request.headers.get(TIMEOUT_HEADER) {
-    Some(value) => parse_delay_ms(value)
+    Some(value) => parse_timeout_ms(value)
     None => None
   }
 }
 
 ///|
+/// Reads a positive request deadline in milliseconds.
+///
+/// The 60 s ceiling on `parse_delay_ms` belongs to retry *backoff*, not to a
+/// request deadline: a caller configuring a two-minute timeout must get a
+/// two-minute timeout, not a request that silently never times out. Only a
+/// non-positive or unparsable value is treated as "no deadline".
+fn parse_timeout_ms(value : String) -> Int32? {
+  let ms = @string.parse_int(value) catch { _ => return None }
+  if ms > 0 {
+    Some(ms)
+  } else {
+    None
+  }
+}
+
+///|
 /// The wait a `RetryTransport` asks for before a re-send, if any. Same rules
-/// as `request_timeout_ms`.
+/// as `request_timeout_ms` for malformed values, but capped at the backoff
+/// ceiling.
 pub fn request_retry_delay_ms(request : Request) -> Int32? {
   match request.headers.get(RETRY_DELAY_HEADER) {
     Some(value) => parse_delay_ms(value)
