@@ -403,8 +403,9 @@ async test "get returns only the columns include asks for" {
   guard chroma_endpoint() is Some(_) else { return }
   with_collection("get-include", (client, collection) => {
     client.add_async(collection.id, [
-      Record::of_embedding("a", [1.0, 0.0], metadata=[("k", MString("v"))])
-        .with_document("hello"),
+      Record::of_embedding("a", [1.0, 0.0], metadata=[("k", MString("v"))]).with_document(
+        "hello",
+      ),
     ])
     // `ids_only` must not come back with documents or metadatas: the server
     // decides which columns exist, so this is the one place the include array
