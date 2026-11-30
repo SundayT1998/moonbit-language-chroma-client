@@ -1218,6 +1218,24 @@ test "without_internal_headers strips the transport-only headers" {
 }
 
 ///|
+test "internal headers are honored and stripped in any casing" {
+  let request = @chroma-client.Request::{
+    verb: Get,
+    url: "http://localhost/api/v2/heartbeat",
+    headers: Map::from_array([
+      ("X-Chroma-Timeout-Ms", "5000"),
+      ("X-Chroma-Retry-Delay-Ms", "100"),
+    ]),
+    body: None,
+  }
+  assert_eq(@chroma-client.request_timeout_ms(request), Some(5000))
+  assert_eq(@chroma-client.request_retry_delay_ms(request), Some(100))
+  let stripped = @chroma-client.without_internal_headers(request)
+  assert_eq(stripped.headers.length(), 0)
+  assert_eq(request.headers.length(), 2)
+}
+
+///|
 test "create_database posts the configured database name to its tenant" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{}"),

@@ -70,10 +70,28 @@ pub extend TimeoutTransport with Transport::{send}
 /// deadline has no upper bound: `MAX_RETRY_DELAY_MS` is a backoff ceiling,
 /// not a limit on how long a request may run.
 pub fn request_timeout_ms(request : Request) -> Int32? {
-  match request.headers.get(TIMEOUT_HEADER) {
+  match internal_header(request.headers, TIMEOUT_HEADER) {
     Some(value) => parse_timeout_ms(value)
     None => None
   }
+}
+
+///|
+/// Reads an internal header regardless of casing.
+///
+/// HTTP headers are case-insensitive and `Request` is public: a caller that
+/// spells `X-Chroma-Timeout-Ms` canonically was neither honoured nor stripped,
+/// so its request ran without a deadline and leaked the instruction to the
+/// server. The client's own headers are lowercase; this helper covers the
+/// hand-built ones too.
+fn internal_header(headers : Map[String, String], name : String) -> String? {
+  for entry in headers {
+    let (key, value) = entry
+    if key.to_lower() == name {
+      return Some(value)
+    }
+  }
+  None
 }
 
 ///|
@@ -97,7 +115,7 @@ fn parse_timeout_ms(value : String) -> Int32? {
 /// as `request_timeout_ms` for malformed values, but capped at the backoff
 /// ceiling.
 pub fn request_retry_delay_ms(request : Request) -> Int32? {
-  match request.headers.get(RETRY_DELAY_HEADER) {
+  match internal_header(request.headers, RETRY_DELAY_HEADER) {
     Some(value) => parse_delay_ms(value)
     None => None
   }
@@ -124,7 +142,16 @@ fn parse_delay_ms(value : String) -> Int32? {
 /// sends the stripped copy.
 pub fn without_internal_headers(request : Request) -> Request {
   let headers = request.headers.copy()
-  ignore(headers.remove(TIMEOUT_HEADER))
-  ignore(headers.remove(RETRY_DELAY_HEADER))
+  let keys : Array[String] = []
+  for entry in headers {
+    let (key, _) = entry
+    let lower = key.to_lower()
+    if lower == TIMEOUT_HEADER || lower == RETRY_DELAY_HEADER {
+      keys.push(key)
+    }
+  }
+  for key in keys {
+    ignore(headers.remove(key))
+  }
   { ..request, headers, }
 }
