@@ -74,8 +74,18 @@ fn[T] ChromaClient::request_headers(
   // and tests; anything else needs HTTPS. Schemes are case-insensitive, so
   // `HTTP://` must not slip past the guard.
   let endpoint = self.config.endpoint.to_lower()
-  if has_authorization_header(headers) &&
-    endpoint.has_prefix("http://") &&
+  let plaintext = endpoint.has_prefix("http://")
+  // `user:pass@host` in the endpoint is a credential too: the previous guard
+  // only looked at headers, so URL credentials went over plaintext HTTP.
+  let credentials_in_url = if plaintext {
+    let rest = endpoint["http://".length():].to_owned()
+    let authority = authority_of(rest)
+    authority_hostport(authority) != authority
+  } else {
+    false
+  }
+  if plaintext &&
+    (has_credential_header(headers) || credentials_in_url) &&
     !is_loopback_endpoint(endpoint) {
     raise ChromaError::InvalidArgument(
       "refusing to send credentials over plaintext HTTP; use an https:// endpoint",
@@ -106,10 +116,19 @@ fn has_forbidden_header_char(text : String) -> Bool {
 /// other spelling all identify the same credential. Checking one exact
 /// spelling let a caller bypass the plaintext-HTTP guard by setting the
 /// header with different casing (or by constructing `Config` directly).
-fn has_authorization_header(headers : Map[String, String]) -> Bool {
+/// API keys and custom token headers are credentials too: matching the
+/// common name fragments is deliberately conservative — an extra refusal
+/// is a local error, while a missed one leaks a secret to every hop.
+fn has_credential_header(headers : Map[String, String]) -> Bool {
   for entry in headers {
     let (name, _) = entry
-    if name.to_lower() == "authorization" {
+    let lower = name.to_lower()
+    if lower == "authorization" ||
+      lower == "proxy-authorization" ||
+      lower == "cookie" ||
+      lower.contains("key") ||
+      lower.contains("token") ||
+      lower.contains("secret") {
       return true
     }
   }

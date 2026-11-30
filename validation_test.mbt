@@ -310,6 +310,34 @@ test "credentials with any header casing over plaintext HTTP are refused" {
 }
 
 ///|
+test "API-key headers over plaintext HTTP to a remote host are refused" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new(endpoint="http://example.com:8000").with_header(
+      "X-Api-Key", "s3cr3t",
+    ),
+  )
+  let result = try_catch(() => ignore(client.count_collections()))
+  assert_true(result is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "URL userinfo credentials over plaintext HTTP to a remote host are refused" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new(
+      endpoint="http://user:secret@example.com:8000",
+    ),
+  )
+  let result = try_catch(() => ignore(client.count_collections()))
+  assert_true(result is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
 test "credentials in a directly built Config over plaintext HTTP are refused" {
   let transport = @chroma-client.MemoryTransport::new()
   let config : @chroma-client.Config = {

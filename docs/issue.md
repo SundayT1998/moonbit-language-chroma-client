@@ -25,6 +25,7 @@
 - `PartialFailure` 被 `send` / `send_async` 的 catch-all 降级：透传列表补上该变体（[client.mbt](../client.mbt)、[async.mbt](../async.mbt)）。
 - 空 `where` 子句判断不对称：`delete` 现在先归一化再判断，带 ids 时也拒绝 `$or: []`（[records.mbt](../records.mbt)）。
 - 默认重发非幂等写：`may_retry` 默认只重试 `GET`、`PUT`、`/get`、`/query`、`/upsert`、`/update`；`/add`、`/delete`、create 类 POST 需显式 opt-in（[retry.mbt](../retry.mbt)）。
+- 明文 HTTP 凭据护栏只认 `Authorization`：`X-Api-Key` / token / cookie 等凭据头与 URL 中的 `user:pass@` 现在同样被拒绝（[client.mbt](../client.mbt)）。
 
 ## 仍然存在的问题
 
