@@ -37,7 +37,9 @@ pub fn validate_finite(
   label : String,
 ) -> Unit raise ChromaError {
   if !value.is_finite() {
-    raise ChromaError::InvalidArgument(label + " must be a finite number")
+    raise ChromaError::InvalidArgument(
+      sanitize_log_text(label) + " must be a finite number",
+    )
   }
 }
 
@@ -134,7 +136,7 @@ pub fn validate_batch(
         if reject_duplicate_ids {
           raise ChromaError::InvalidArgument(
             "record " +
-            record.id +
+            sanitize_log_text(record.id) +
             " appears at index " +
             first.to_string() +
             " and again at index " +
@@ -152,11 +154,11 @@ pub fn validate_batch(
         } else if embedding.length() != expected_dimension {
           raise ChromaError::InvalidArgument(
             "record " +
-            record.id +
+            sanitize_log_text(record.id) +
             " has a " +
             embedding.length().to_string() +
             "-dimensional embedding but record " +
-            dimension_owner +
+            sanitize_log_text(dimension_owner) +
             " has " +
             expected_dimension.to_string() +
             "; a collection's vectors must all share one width",

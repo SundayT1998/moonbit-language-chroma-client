@@ -47,6 +47,26 @@ test "update rejects a record with no patch field instead of a silent no-op" {
 }
 
 ///|
+test "caller ids with newlines are sanitized in validation errors" {
+  let client = @chroma-client.ChromaClient::new(
+    @chroma-client.MemoryTransport::new(),
+  )
+  let bare : @chroma-client.Record = {
+    id: "r1\n2030-01-01 FORGED 500 down",
+    document: None,
+    embedding: None,
+    metadata: [],
+  }
+  match try_catch(() => client.update("c1", [bare])) {
+    InvalidArgument(message) => {
+      assert_true(!message.contains("\n"))
+      assert_true(message.contains("FORGED 500 down"))
+    }
+    _ => fail("expected InvalidArgument for a patchless update")
+  }
+}
+
+///|
 test "a record with neither document nor embedding is rejected locally" {
   let transport = @chroma-client.MemoryTransport::new()
   let client = @chroma-client.ChromaClient::new(transport)

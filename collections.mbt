@@ -171,7 +171,9 @@ fn[T : Transport] ChromaClient::resolve_collection_id(
   match self.get_collection(name_or_id) {
     Some(collection) => collection.id
     None =>
-      raise ChromaError::InvalidArgument("no such collection: " + name_or_id)
+      raise ChromaError::InvalidArgument(
+        "no such collection: " + sanitize_log_text(name_or_id),
+      )
   }
 }
 

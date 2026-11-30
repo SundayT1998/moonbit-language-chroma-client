@@ -115,6 +115,17 @@ test "Show renders the parsed error without the raw body wrapper" {
 }
 
 ///|
+test "control characters in server error text cannot forge a log line" {
+  let error = @chroma-client.api_error(
+    400, "{\"error\":\"Bad\",\"message\":\"ok\\n2030-01-01 FORGED 500 down\"}",
+  )
+  let text = error.to_string()
+  assert_true(!text.contains("\n"))
+  assert_true(text.contains("FORGED 500 down"))
+  assert_true(!error.message().contains("\n"))
+}
+
+///|
 test "get_collection reports a non-404 failure instead of swallowing it" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),

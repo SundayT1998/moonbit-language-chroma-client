@@ -129,7 +129,7 @@ pub fn validate_update_patch(records : Array[Record]) -> Unit raise ChromaError 
           "record at index " +
           index.to_string() +
           " (id " +
-          record.id +
+          sanitize_log_text(record.id) +
           ") has no patch field; update needs at least one document, embedding or metadata entry",
         )
       }

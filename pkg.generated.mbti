@@ -66,6 +66,8 @@ pub fn request_retry_delay_ms(Request) -> Int32?
 
 pub fn request_timeout_ms(Request) -> Int32?
 
+pub fn sanitize_log_text(String) -> String
+
 pub fn sanitize_url(String) -> String
 
 pub fn validate_batch(Array[Record], reject_duplicate_ids? : Bool) -> Unit raise ChromaError

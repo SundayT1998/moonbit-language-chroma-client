@@ -28,7 +28,8 @@ pub fn PreflightChecks::from_json(
             @string.parse_int(s) catch {
               _ =>
                 raise ChromaError::Decode(
-                  "max_batch_size is not a valid integer: " + s,
+                  "max_batch_size is not a valid integer: " +
+                  sanitize_log_text(s),
                 )
             },
           )

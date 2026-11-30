@@ -52,7 +52,7 @@ pub(all) struct ApiError {
 pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
   // An error body is untrusted input. Keep a bounded prefix for diagnostics,
   // and never keep one that appears to echo credentials back from the request.
-  let body = redact_credentials(truncate_error_body(body))
+  let body = sanitize_log_text(redact_credentials(truncate_error_body(body)))
   let parsed = @json.parse(body.trim()) catch { _ => Json::null() }
   let fields = match parsed {
     Json::Object(fields) => Some(fields)
@@ -61,7 +61,7 @@ pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
   let error_code = match fields {
     Some(fields) =>
       match fields.get("error") {
-        Some(Json::String(s)) => s
+        Some(Json::String(s)) => sanitize_log_text(s)
         _ => ""
       }
     None => ""
@@ -69,11 +69,11 @@ pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
   let message = match fields {
     Some(fields) =>
       match fields.get("message") {
-        Some(Json::String(s)) => s
+        Some(Json::String(s)) => sanitize_log_text(s)
         _ =>
           // Some endpoints put the sentence in `error` and skip `message`.
           match fields.get("error") {
-            Some(Json::String(s)) => s
+            Some(Json::String(s)) => sanitize_log_text(s)
             _ => ""
           }
       }
@@ -190,7 +190,10 @@ fn contains_secret(body : String, secrets : Array[String]) -> Bool {
 pub fn api_error(status : Int32, body : String) -> ChromaError {
   let parsed = ApiError::from_json(status, body)
   if parsed.error_code == "" && parsed.message == "" {
-    ChromaError::Status(status, redact_credentials(truncate_error_body(body)))
+    ChromaError::Status(
+      status,
+      sanitize_log_text(redact_credentials(truncate_error_body(body))),
+    )
   } else {
     ChromaError::Api(parsed)
   }
@@ -213,15 +216,20 @@ impl Eq for ChromaError with fn equal(self, other) {
 ///|
 impl Show for ChromaError with fn output(self, logger) {
   match self {
-    Transport(message) => logger.write_string("transport error: " + message)
+    Transport(message) =>
+      logger.write_string("transport error: " + sanitize_log_text(message))
     Status(code, body) =>
       logger.write_string(
-        "server returned status " + code.to_string() + ": " + body,
+        "server returned status " +
+        code.to_string() +
+        ": " +
+        sanitize_log_text(body),
       )
     Api(error) => logger.write_string(error.to_string())
-    Decode(message) => logger.write_string("decode error: " + message)
+    Decode(message) =>
+      logger.write_string("decode error: " + sanitize_log_text(message))
     InvalidArgument(message) =>
-      logger.write_string("invalid argument: " + message)
+      logger.write_string("invalid argument: " + sanitize_log_text(message))
     PartialFailure(failure) =>
       logger.write_string(
         "partial write: " +
@@ -243,6 +251,26 @@ impl Show for ApiError with fn output(self, logger) {
   } else if self.body.trim() != "" {
     logger.write_string(": " + self.body)
   }
+}
+
+///|
+/// Replaces control characters in untrusted text before it is logged.
+///
+/// Server error fields and caller-supplied ids, keys and names all end up in
+/// `ChromaError` strings that applications routinely print. A newline in one
+/// of those strings can forge a whole extra log line, so the shared formatter
+/// folds CR, LF, tab, NUL and ESC into plain spaces. The bytes are only
+/// diagnostics: nothing that drives a request is changed.
+pub fn sanitize_log_text(text : String) -> String {
+  let out = StringBuilder()
+  for c in text {
+    if c == '\r' || c == '\n' || c == '\t' || c == '\u{00}' || c == '\u{1B}' {
+      out.write_char(' ')
+    } else {
+      out.write_char(c)
+    }
+  }
+  out.to_string()
 }
 
 ///|
@@ -295,16 +323,18 @@ pub fn ChromaError::is_retryable(self : ChromaError) -> Bool {
 /// The message a caller can show a user, without the transport wrapper.
 pub fn ChromaError::message(self : ChromaError) -> String {
   match self {
-    Transport(text) => text
-    Status(_, body) => body
+    Transport(text) => sanitize_log_text(text)
+    Status(_, body) => sanitize_log_text(body)
     Api(error) =>
-      if error.message != "" {
-        error.message
-      } else {
-        error.error_code
-      }
-    Decode(text) => text
-    InvalidArgument(text) => text
+      sanitize_log_text(
+        if error.message != "" {
+          error.message
+        } else {
+          error.error_code
+        },
+      )
+    Decode(text) => sanitize_log_text(text)
+    InvalidArgument(text) => sanitize_log_text(text)
     PartialFailure(failure) =>
       failure.sent.to_string() +
       " records were stored before the write stopped: " +

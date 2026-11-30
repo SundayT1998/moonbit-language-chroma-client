@@ -27,6 +27,7 @@
 - 默认重发非幂等写：`may_retry` 默认只重试 `GET`、`PUT`、`/get`、`/query`、`/upsert`、`/update`；`/add`、`/delete`、create 类 POST 需显式 opt-in（[retry.mbt](../retry.mbt)）。
 - 明文 HTTP 凭据护栏只认 `Authorization`：`X-Api-Key` / token / cookie 等凭据头与 URL 中的 `user:pass@` 现在同样被拒绝（[client.mbt](../client.mbt)）。
 - 错误体脱敏只按关键字匹配：服务器原文回显已配置的凭据值时，整段错误体被替换为脱敏标记（[error.mbt](../error.mbt)、[client.mbt](../client.mbt)、[async.mbt](../async.mbt)）。
+- 日志注入：服务端错误文本与调用方传入的 id / key / name 现在统一折叠 CR / LF / NUL 等控制字符（[error.mbt](../error.mbt) 及各校验点）。
 
 ## 仍然存在的问题
 
