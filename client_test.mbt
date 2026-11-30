@@ -1274,6 +1274,26 @@ test "with_metadata does not mutate the filter it was called on" {
 }
 
 ///|
+test "with_metadata keeps sibling keys of a hand-written $and" {
+  // `{"$and": [A], "b": B}` is a conjunction of A and B. Dropping `b` when
+  // appending the metadata condition would widen the filter and could make a
+  // delete remove records the caller excluded.
+  let filter = @chroma-client.Filter::new(
+    where_clause=Some(
+      @json.parse("{\"$and\":[{\"a\":{\"$eq\":1}}],\"b\":{\"$eq\":2}}"),
+    ),
+  ).with_metadata("c", MInt(3))
+  assert_eq(
+    filter.where_clause,
+    Some(
+      @json.parse(
+        "{\"$and\":[{\"a\":{\"$eq\":1}},{\"b\":{\"$eq\":2}},{\"c\":{\"$eq\":3}}]}",
+      ),
+    ),
+  )
+}
+
+///|
 test "with_metadata starts a clause when there is none to extend" {
   let filter = @chroma-client.Filter::new().with_metadata("a", MInt(1))
   assert_eq(filter.where_clause, Some(@json.parse("{\"a\":{\"$eq\":1}}")))
