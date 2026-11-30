@@ -53,12 +53,12 @@ fn[T] ChromaClient::request_headers(
   let headers : Map[String, String] = { "content-type": "application/json" }
   for entry in self.config.headers {
     let (key, value) = entry
-    for c in value.to_array() {
-      if c == '\r' || c == '\n' || c == '\u{00}' {
-        raise ChromaError::InvalidArgument(
-          "header value for " + key + " contains CR, LF or NUL",
-        )
-      }
+    // Header names go into the transport's map unchanged, so CR/LF/NUL in a
+    // name can inject a second header just as easily as in a value.
+    if has_forbidden_header_char(key) || has_forbidden_header_char(value) {
+      raise ChromaError::InvalidArgument(
+        "header name or value for " + key + " contains CR, LF or NUL",
+      )
     }
     // `x-chroma-*` headers carry instructions to the transport, not to the
     // server; a caller that sets one in `Config::headers` can make the
@@ -69,10 +69,12 @@ fn[T] ChromaClient::request_headers(
   }
   // A token or basic-auth password over plaintext HTTP would be visible to
   // every hop on the way to a remote server. Loopback is fine for local dev
-  // and tests; anything else needs HTTPS.
+  // and tests; anything else needs HTTPS. Schemes are case-insensitive, so
+  // `HTTP://` must not slip past the guard.
+  let endpoint = self.config.endpoint.to_lower()
   if has_authorization_header(headers) &&
-    self.config.endpoint.has_prefix("http://") &&
-    !is_loopback_endpoint(self.config.endpoint) {
+    endpoint.has_prefix("http://") &&
+    !is_loopback_endpoint(endpoint) {
     raise ChromaError::InvalidArgument(
       "refusing to send credentials over plaintext HTTP; use an https:// endpoint",
     )
@@ -81,6 +83,17 @@ fn[T] ChromaClient::request_headers(
     headers[TIMEOUT_HEADER] = self.config.timeout_ms.to_string()
   }
   headers
+}
+
+///|
+/// Whether a header name or value carries CR, LF or NUL.
+fn has_forbidden_header_char(text : String) -> Bool {
+  for c in text.to_array() {
+    if c == '\r' || c == '\n' || c == '\u{00}' {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -114,7 +127,11 @@ fn is_internal_header(name : String) -> Bool {
 /// Whether an endpoint points at the local machine, where plaintext HTTP
 /// credentials do not leave the host.
 fn is_loopback_endpoint(endpoint : String) -> Bool {
-  let rest = endpoint["http://".length():]
+  let lower = endpoint.to_lower()
+  if !lower.has_prefix("http://") {
+    return false
+  }
+  let rest = lower["http://".length():]
   let authority = match rest.split_once("/") {
     Some((prefix, _)) => prefix.to_owned()
     None => rest.to_owned()
@@ -123,7 +140,7 @@ fn is_loopback_endpoint(endpoint : String) -> Bool {
     Some((prefix, _)) => prefix.to_owned()
     None => authority
   }
-  match host.to_lower() {
+  match host {
     "localhost" => true
     "127.0.0.1" => true
     "[::1]" => true
@@ -203,15 +220,37 @@ pub const MAX_ERROR_BODY_BYTES : Int32 = 4096
 /// so a large proxy error page cannot flood a caller's logs even though its
 /// status still reaches the caller.
 fn guard_response_body(response : Response) -> Unit raise ChromaError {
-  if response.body.length() > MAX_RESPONSE_BYTES {
+  let bytes = utf8_byte_length(response.body)
+  if bytes > MAX_RESPONSE_BYTES {
     raise ChromaError::Decode(
       "response body is " +
-      response.body.length().to_string() +
+      bytes.to_string() +
       " bytes, above the " +
       MAX_RESPONSE_BYTES.to_string() +
       " byte limit; narrow `include` or page with `limit`",
     )
   }
+}
+
+///|
+/// Counts UTF-8 bytes without allocating a second copy of the body.
+/// `String::length()` counts characters, so a multi-byte response could pass
+/// the guard while already over the byte ceiling.
+fn utf8_byte_length(text : String) -> Int32 {
+  let mut bytes = 0
+  for c in text {
+    let code = c.to_int()
+    if code < 0x80 {
+      bytes = bytes + 1
+    } else if code < 0x800 {
+      bytes = bytes + 2
+    } else if code < 0x10000 {
+      bytes = bytes + 3
+    } else {
+      bytes = bytes + 4
+    }
+  }
+  bytes
 }
 
 ///|

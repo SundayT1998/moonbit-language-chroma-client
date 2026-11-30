@@ -30,20 +30,10 @@ pub fn RetryPolicy::new(
 ) -> RetryPolicy {
   {
     enabled,
-    max_attempts: if max_attempts < 1 {
-      1
-    } else if max_attempts > MAX_RETRY_ATTEMPTS {
-      MAX_RETRY_ATTEMPTS
-    } else {
-      max_attempts
-    },
+    max_attempts: clamp_attempts(max_attempts),
     initial_delay_ms: clamp_delay(initial_delay_ms),
     max_delay_ms: clamp_delay(max_delay_ms),
-    backoff_factor: if !backoff_factor.is_finite() || backoff_factor < 1.0 {
-      1.0
-    } else {
-      backoff_factor
-    },
+    backoff_factor: clamp_backoff(backoff_factor),
   }
 }
 
@@ -59,13 +49,36 @@ fn clamp_delay(ms : Int32) -> Int32 {
 }
 
 ///|
+/// Clamps the total attempt count to 1..=MAX_RETRY_ATTEMPTS, including when a
+/// caller builds `RetryPolicy` directly instead of using `RetryPolicy::new`.
+fn clamp_attempts(attempts : Int32) -> Int32 {
+  if attempts < 1 {
+    1
+  } else if attempts > MAX_RETRY_ATTEMPTS {
+    MAX_RETRY_ATTEMPTS
+  } else {
+    attempts
+  }
+}
+
+///|
+/// Keeps a directly built policy's multiplier finite and at least 1.
+fn clamp_backoff(factor : Double) -> Double {
+  if !factor.is_finite() || factor < 1.0 {
+    1.0
+  } else {
+    factor
+  }
+}
+
+///|
 /// The delay to wait before attempt `attempt` (0-based) of the backoff
 /// sequence, capped at `max_delay_ms`.
 pub fn RetryPolicy::delay_ms(self : RetryPolicy, attempt : Int32) -> Int32 {
-  let mut delay = self.initial_delay_ms.to_double()
+  let mut delay = clamp_delay(self.initial_delay_ms).to_double()
   let mut index = 0
   while index < attempt {
-    delay = delay * self.backoff_factor
+    delay = delay * clamp_backoff(self.backoff_factor)
     index = index + 1
   }
   let ceiling = if self.max_delay_ms > MAX_RETRY_DELAY_MS {
@@ -176,14 +189,11 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
   if !self.policy.enabled || !may_retry(request, self.retry_non_idempotent) {
     return self.inner.send(request)
   }
-  // A caller can construct `RetryPolicy` directly (`pub(all)` fields) with
-  // values far past the constructor's clamps. Enforce the same ceiling at the
-  // use site so the loop cannot become an unbounded request stream.
-  let max_attempts = if self.policy.max_attempts > MAX_RETRY_ATTEMPTS {
-    MAX_RETRY_ATTEMPTS
-  } else {
-    self.policy.max_attempts
-  }
+  // A caller can construct `RetryPolicy` directly (`pub(all)` fields) and
+  // bypass the constructor's clamps. Enforce the same bounds here: a zero or
+  // negative count still makes one request, and a huge one cannot turn into
+  // an unbounded request stream.
+  let max_attempts = clamp_attempts(self.policy.max_attempts)
   let mut attempt = 0
   let mut last : Response? = None
   // The request that goes out next: the caller's, then one copy with the
@@ -221,7 +231,7 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
   }
   match last {
     Some(response) => raise api_error(response.status, response.body)
-    // `max_attempts` is clamped to at least 1, so the loop always runs.
+    // `clamp_attempts` guarantees at least one iteration.
     None => abort("retry loop never ran")
   }
 }

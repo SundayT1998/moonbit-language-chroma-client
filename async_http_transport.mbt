@@ -152,7 +152,17 @@ pub impl AsyncTransport for AsyncHttpTransport with fn send_async(self, request)
   {
     status: response.code,
     headers: out_headers,
-    body: @utf8.decode(body_bytes),
+    body: decode_response_body(body_bytes),
+  }
+}
+
+///|
+/// Decodes the server's bytes, reporting malformed UTF-8 as a client error
+/// instead of letting `@utf8.decode`'s `Malformed` escape through the
+/// transport's catch-all as a `Transport` failure.
+fn decode_response_body(bytes : BytesView) -> String raise ChromaError {
+  @utf8.decode(bytes) catch {
+    _ => raise ChromaError::Decode("response body is not valid UTF-8")
   }
 }
 

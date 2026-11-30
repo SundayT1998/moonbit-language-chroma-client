@@ -134,6 +134,45 @@ test "RetryPolicy::new clamps nonsensical settings" {
 }
 
 ///|
+test "a directly built policy with no attempts still sends one request" {
+  // `RetryPolicy` has public fields, so callers can skip `RetryPolicy::new`.
+  // The old use-site clamp only capped the upper end: zero or negative here
+  // skipped the loop entirely and hit `abort("retry loop never ran")`.
+  for attempts in [0, -3] {
+    let policy : @chroma-client.RetryPolicy = {
+      enabled: true,
+      max_attempts: attempts,
+      initial_delay_ms: 200,
+      max_delay_ms: 5000,
+      backoff_factor: 2.0,
+    }
+    let inner = @chroma-client.MemoryTransport::new(responses=[
+      @chroma-client.Response::json(503, "{\"error\":\"Unavailable\"}"),
+      @chroma-client.Response::json(200, "{\"count\":1}"),
+    ])
+    let client = @chroma-client.ChromaClient::new(
+      @chroma-client.RetryTransport::new(inner, policy~),
+    )
+    let result = try_catch(() => ignore(client.count_collections()))
+    assert_true(result is Api(_))
+    assert_eq(inner.observed().length(), 1)
+  }
+}
+
+///|
+test "a directly built policy cannot ask for a negative delay" {
+  let policy : @chroma-client.RetryPolicy = {
+    enabled: true,
+    max_attempts: 2,
+    initial_delay_ms: -5,
+    max_delay_ms: 5000,
+    backoff_factor: 0.25,
+  }
+  assert_eq(policy.delay_ms(0), 0)
+  assert_eq(policy.delay_ms(3), 0)
+}
+
+///|
 test "RetryTransport composes with the timeout transport" {
   let inner = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),

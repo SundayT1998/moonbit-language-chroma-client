@@ -69,13 +69,9 @@ pub impl[T : AsyncTransport] AsyncTransport for AsyncRetryTransport[T] with fn s
   if !self.policy.enabled || !may_retry(request, self.retry_non_idempotent) {
     return self.inner.send_async(request)
   }
-  // `RetryPolicy` has public fields, so enforce the ceiling at the use site
-  // even when a caller bypassed `RetryPolicy::new`.
-  let max_attempts = if self.policy.max_attempts > MAX_RETRY_ATTEMPTS {
-    MAX_RETRY_ATTEMPTS
-  } else {
-    self.policy.max_attempts
-  }
+  // `RetryPolicy` has public fields, so enforce the same bounds at the use
+  // site even when a caller bypassed `RetryPolicy::new`.
+  let max_attempts = clamp_attempts(self.policy.max_attempts)
   let mut attempt = 0
   let mut next = request
   while attempt < max_attempts {
@@ -97,6 +93,7 @@ pub impl[T : AsyncTransport] AsyncTransport for AsyncRetryTransport[T] with fn s
     headers[RETRY_DELAY_HEADER] = delay.to_string()
     next = { ..next, headers, }
   }
+  // Unreachable: `clamp_attempts` guarantees at least one iteration.
   abort("retry loop never ran")
 }
 

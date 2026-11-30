@@ -1000,3 +1000,55 @@ async test "AsyncRetryTransport does not retry an add by default" {
   assert_true(error is Api(_))
   assert_eq(inner.observed().length(), 1)
 }
+
+///|
+async test "AsyncRetryTransport clamps a directly built zero attempt policy" {
+  let policy : RetryPolicy = {
+    enabled: true,
+    max_attempts: 0,
+    initial_delay_ms: 100,
+    max_delay_ms: 5000,
+    backoff_factor: 2.0,
+  }
+  let inner = ScriptedAsyncTransport::new(responses=[
+    Response::json(503, "{\"error\":\"Unavailable\"}"),
+    Response::json(200, "{\"count\":1}"),
+  ])
+  let client = ChromaClient::new(AsyncRetryTransport::new(inner, policy~))
+  let error = try_async(() => ignore(client.count_collections_async()))
+  assert_true(error is Api(_))
+  assert_eq(inner.observed().length(), 1)
+}
+
+///|
+async test "query_embeddings_async rejects filter limit and offset" {
+  let transport = ScriptedAsyncTransport::new()
+  let client = ChromaClient::new(transport)
+  let error = try_async(() => {
+    ignore(
+      client.query_embeddings_async(
+        "c1",
+        [[1.0]],
+        filter=Filter::new().with_limit(2),
+      ),
+    )
+  })
+  assert_true(error is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "malformed UTF-8 from a transport becomes a Decode error" {
+  let error = try {
+    ignore(decode_response_body(b"\xff"))
+    ChromaError::Decode("the call was expected to fail")
+  } catch {
+    error => error
+  }
+  assert_true(error is ChromaError::Decode(_))
+}
+
+///|
+test "valid UTF-8 from a transport still decodes" {
+  assert_eq(decode_response_body(@utf8.encode("héllo")), "héllo")
+}

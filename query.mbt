@@ -205,8 +205,8 @@ fn embedding_array(values : Array[Json]) -> Array[Embedding?] raise ChromaError 
 /// clauses of `filter` narrow what is searched, `ids` restricts the search to
 /// a known set of records, and `include_fields` decides which columns come
 /// back. `filter.limit` / `filter.offset` are not query parameters in Chroma
-/// and are therefore not forwarded — use `n_results` for the result count and
-/// `get` for paging.
+/// and are therefore rejected locally with `InvalidArgument` rather than
+/// silently ignored — use `n_results` for the result count and `get` for paging.
 ///
 /// Exactly one query embedding is accepted. Chroma answers a multi-vector
 /// query with one result row per vector, but `QueryResult` models a single

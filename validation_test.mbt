@@ -335,6 +335,80 @@ test "list_collections rejects a negative page" {
 }
 
 ///|
+test "query rejects filter limit and offset instead of silently dropping them" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  for
+    filter in [
+      @chroma-client.Filter::new().with_limit(2),
+      @chroma-client.Filter::new(offset=Some(3)),
+    ] {
+    let result = try_catch(() => {
+      ignore(client.query_embeddings("c1", [[1.0]], filter~))
+    })
+    match result {
+      InvalidArgument(message) => assert_true(message.contains("limit/offset"))
+      _ => fail("expected InvalidArgument for a paged query")
+    }
+  }
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "header names with CR or LF are rejected before sending" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new().with_header("x-evil\r\nx-injected", "1"),
+  )
+  let result = try_catch(() => ignore(client.count_collections()))
+  assert_true(result is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "credentials over an uppercase plaintext scheme are refused" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new(endpoint="HTTP://example.com:8000").with_token(
+      "secret",
+    ),
+  )
+  let result = try_catch(() => ignore(client.count_collections()))
+  assert_true(result is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+  // Loopback stays usable with the same uppercase spelling.
+  let loopback = @chroma-client.ChromaClient::new(
+    @chroma-client.MemoryTransport::new(responses=[
+      @chroma-client.Response::json(200, "2"),
+    ]),
+    config=@chroma-client.Config::new(endpoint="HTTP://localhost:8000").with_token(
+      "secret",
+    ),
+  )
+  assert_eq(loopback.count_collections(), 2)
+}
+
+///|
+test "a multibyte body is measured in bytes, not characters" {
+  // Below the limit as characters, above it as UTF-8 bytes. The old guard
+  // counted characters, so a four-byte-per-character body slipped through.
+  let body = "[" +
+    "😀".repeat(@chroma-client.MAX_RESPONSE_BYTES / 4 + 1) +
+    "]"
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, body),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = try_catch(() => ignore(client.get("c1")))
+  match result {
+    Decode(message) => assert_true(message.contains("byte limit"))
+    _ => fail("expected a Decode error for an oversized byte body")
+  }
+}
+
+///|
 test "a UUID-shaped name with the wrong variant is looked up as a name" {
   // `00000000-0000-4000-0000-000000000001` has version 4 but no v4 variant
   // nibble: it is a name and must go through GET, not straight to PUT.
