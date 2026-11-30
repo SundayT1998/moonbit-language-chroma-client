@@ -341,11 +341,21 @@ fn[T : Transport] ChromaClient::write_chunks(
   // been accepted, so a raised error leaves it at "what actually landed".
   let sent : Ref[Int32] = Ref(0)
   let total = records.length()
-  write_records(records, options, reject_duplicate_ids, chunk => {
-    ignore(self.send_json(Post, path, body=records_to_columns(chunk)))
-    sent.val = sent.val + chunk.length()
-    on_chunk(sent.val, total)
-  })
+  write_records(
+    records,
+    options,
+    reject_duplicate_ids,
+    chunk => {
+      // Advance the count on a 2xx, before decoding the body: the records are
+      // already stored even if a proxy corrupts the response. A decode error
+      // then becomes a PartialFailure with an accurate `sent`.
+      let response = self.send(Post, path, body=records_to_columns(chunk))
+      sent.val = sent.val + chunk.length()
+      on_chunk(sent.val, total)
+      ignore(self.response_json_or_null(response))
+    },
+    sent,
+  )
 }
 
 ///|
@@ -461,17 +471,36 @@ fn is_empty_clause_option(clause : Json?) -> Bool {
 /// as surely as `Filter::new()` does — the field being `Some` is not what the
 /// server reads. Both are refused before a request is built.
 fn delete_body(filter : Filter) -> Json raise ChromaError {
-  // Judged the way it will be sent: `filter_clauses` normalizes each clause,
-  // and an empty operand list survives that unchanged.
-  let has_where = !is_empty_clause_option(filter.where_clause)
-  let has_where_document = !is_empty_clause_option(filter.where_document_clause)
-  if filter.ids.length() == 0 {
-    if !has_where && !has_where_document {
-      raise ChromaError::InvalidArgument(
-        "delete needs at least one filter: pass ids, a where clause or a where_document clause that matches something; " +
-        "an empty filter (or an empty \"$and\" / \"$or\") would delete every record in the collection, or nothing at all",
-      )
-    }
+  // Judge the normalized clauses, because that is what goes on the wire: a
+  // `{"$and": [], "b": ...}` filter has a real condition after folding `b`
+  // into the operands and must not be mistaken for an empty `$and`.
+  let normalized_where = match filter.where_clause {
+    Some(value) => Some(normalize_where(value))
+    None => None
+  }
+  let normalized_document = match filter.where_document_clause {
+    Some(value) => Some(normalize_where(value))
+    None => None
+  }
+  let empty_where = is_empty_clause_option(normalized_where)
+  let empty_document = is_empty_clause_option(normalized_document)
+  let has_where = !empty_where
+  let has_where_document = !empty_document
+  // An empty clause is unsafe even when ids are present: `$or: []` matches
+  // nothing and would make the call look successful while deleting nothing.
+  if !has_where && !has_where_document && filter.ids.length() == 0 {
+    raise ChromaError::InvalidArgument(
+      "delete needs at least one filter: pass ids, a where clause or a where_document clause that matches something; " +
+      "an empty filter (or an empty \"$and\" / \"$or\") would delete every record in the collection, or nothing at all",
+    )
+  }
+  let empty_supplied_where = filter.where_clause is Some(_) && empty_where
+  let empty_supplied_document = filter.where_document_clause is Some(_) &&
+    empty_document
+  if empty_supplied_where || empty_supplied_document {
+    raise ChromaError::InvalidArgument(
+      "delete rejects an empty where or where_document clause even with ids",
+    )
   }
   let has_clause = has_where || has_where_document
   let limit = match filter.limit {
@@ -615,6 +644,15 @@ fn validate_records_per_record(
         "so attach a vector with Record::with_embedding before storing it",
       )
     }
+    match record.embedding {
+      Some(embedding) =>
+        validate_embedding_values(
+          embedding,
+          "record " + record.id + " embedding",
+        )
+      None => ()
+    }
+    validate_metadata_values(record.metadata, "record " + record.id)
     index = index + 1
   }
 }

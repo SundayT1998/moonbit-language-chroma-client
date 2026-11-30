@@ -319,11 +319,13 @@ let timed_client = ChromaClient::new(
 
 `Config::timeout_ms` is stamped on every request by the client itself, as
 `x-chroma-timeout-ms`, so the value reaches the transport whether or not you
-wrap anything — a transport that ignores the header just has no deadline. To
-change it after construction, `Config::with_timeout_ms(ms)` returns a copy
-with a different deadline (`<= 0` turns it off); to build a transport straight
-from a config, `AsyncHttpTransport::from_config(config)` returns a
-`TimeoutAsyncTransport` wrapping it.
+wrap anything — a transport that ignores the header just has no deadline. It
+is a **per-attempt** deadline: when retries are enabled, each attempt gets the
+full budget and the backoff waits happen outside it, so a call can take longer
+than `timeout_ms` in total. To change the value after construction,
+`Config::with_timeout_ms(ms)` returns a copy (`<= 0` turns it off); to build a
+transport straight from a config, `AsyncHttpTransport::from_config(config)`
+returns a `TimeoutAsyncTransport` wrapping it.
 
 `TimeoutTransport` is the synchronous counterpart — it wraps `Transport`, so it
 composes with `MemoryTransport` or your own stack. **It does not fit
@@ -509,7 +511,12 @@ error variant before reaching for them.
 Retrying is opt-in: a plain client sends one request and reports what came
 back. Wrapping the transport with a `RetryPolicy` turns on retries for 429 and
 5xx only — a 4xx is a deterministic answer, so repeating it just burns a
-round-trip.
+round-trip. Even for those statuses, the default only replays requests that
+are safe to repeat: `GET`, `PUT`, the read-only `POST /get` and `/query`, and
+the idempotent writes `/upsert` and `/update`. `POST /add`, `/delete` and the
+create endpoints are never replayed by default, because a retry could collide
+with ids the first attempt stored or remove a second page. Call
+`with_non_idempotent_retry()` to opt in explicitly.
 
 ```moonbit nocheck
 ///|
@@ -567,8 +574,10 @@ A response body is read into one `String`, so the client caps it at
 `MAX_RESPONSE_BYTES` (32 MiB) and raises `Decode` past it. Truncating would
 turn a memory problem into silent data loss, so the client fails loudly
 instead; the fix on the caller's side is to narrow `include`, lower
-`n_results`, or page with `limit`. Error bodies are read before the cap is
-applied, so a long error message still reaches the caller.
+`n_results`, or page with `limit`. Error bodies are kept to a 4 KiB prefix
+(measured in UTF-8 bytes, never splitting a character), and a body that looks
+like it echoes `Authorization`, a bearer/basic token, an API key or a password
+is replaced with a redaction marker before it is stored or logged.
 
 ## Local validation
 
@@ -587,11 +596,16 @@ than a 400 and a round-trip:
   names nothing, or whose `limit` comes without a `where` clause;
 - a write batch that names the same id twice (both positions are reported —
   `upsert` is exempt, because writing an id twice is defined there), or whose
-  vectors do not all share one width.
+  vectors do not all share one width;
+- NaN or infinite values in an embedding or a float metadata value, which have
+  no valid JSON representation;
+- a fractional numeric count, and a `delete` carrying an empty `$or` clause
+  even when ids are present (it would silently delete nothing).
 
 The checks are exposed as `validate_records`, `validate_batch`,
 `validate_query_inputs`, `validate_n_results`, `validate_limit_offset` (and its
-`validate_paging` spelling) if you build requests yourself.
+`validate_paging` spelling), `validate_finite`, `validate_embedding_values` and
+`validate_metadata_values` if you build requests yourself.
 
 Batches are also bounded by the server: `WriteOptions::from_preflight` turns
 the `max_batch_size` a server advertises into a chunk size, and `add` /

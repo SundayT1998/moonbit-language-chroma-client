@@ -15,7 +15,56 @@ pub fn checked_int(number : Double, field : String) -> Int32 raise ChromaError {
       field + " is outside the Int32 range: " + number.to_string(),
     )
   }
+  // A fractional count is not a count: truncating 3.9 to 3 would report a
+  // value the server never sent.
+  if number != number.floor() {
+    raise ChromaError::Decode(
+      field + " is not an integer: " + number.to_string(),
+    )
+  }
   number.to_int()
+}
+
+///|
+/// Rejects NaN and infinities before they reach a JSON serializer.
+///
+/// `Double::is_finite` is checked elsewhere for decoded numbers, but values
+/// built by the caller (embeddings, float metadata) had no such guard. JSON
+/// has no representation for them, so a server would answer 400 with an
+/// opaque message or store a corrupted vector.
+pub fn validate_finite(
+  value : Double,
+  label : String,
+) -> Unit raise ChromaError {
+  if !value.is_finite() {
+    raise ChromaError::InvalidArgument(label + " must be a finite number")
+  }
+}
+
+///|
+/// Checks every float metadata value in a collection or record.
+pub fn validate_metadata_values(
+  metadata : Metadata,
+  label : String,
+) -> Unit raise ChromaError {
+  for entry in metadata {
+    let (key, value) = entry
+    match value {
+      MFloat(f) => validate_finite(f, label + " metadata \"" + key + "\"")
+      _ => ()
+    }
+  }
+}
+
+///|
+/// Checks every element of an embedding.
+pub fn validate_embedding_values(
+  embedding : Embedding,
+  label : String,
+) -> Unit raise ChromaError {
+  for value in embedding {
+    validate_finite(value, label)
+  }
 }
 
 ///|
@@ -213,16 +262,14 @@ async fn write_records_async(
   options : WriteOptions,
   reject_duplicate_ids : Bool,
   send_chunk : AsyncChunkSender,
+  accepted : Ref[Int32],
 ) -> Unit raise ChromaError {
   validate_records(records)
   validate_batch(records, reject_duplicate_ids~)
-  let mut accepted = 0
   for chunk in split_batch(records, options) {
-    let size = chunk.length()
     send_chunk(chunk) catch {
-      error => raise partial_write(accepted, error)
+      error => raise partial_write(accepted.val, error)
     }
-    accepted = accepted + size
   }
 }
 
@@ -239,16 +286,14 @@ fn write_records(
   options : WriteOptions,
   reject_duplicate_ids : Bool,
   send_chunk : ChunkSender,
+  accepted : Ref[Int32],
 ) -> Unit raise ChromaError {
   validate_records(records)
   validate_batch(records, reject_duplicate_ids~)
-  let mut accepted = 0
   for chunk in split_batch(records, options) {
-    let size = chunk.length()
     send_chunk(chunk) catch {
-      error => raise partial_write(accepted, error)
+      error => raise partial_write(accepted.val, error)
     }
-    accepted = accepted + size
   }
 }
 

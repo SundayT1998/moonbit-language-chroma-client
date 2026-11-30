@@ -56,8 +56,10 @@ fn[T] ChromaClient::request_headers(
     // Header names go into the transport's map unchanged, so CR/LF/NUL in a
     // name can inject a second header just as easily as in a value.
     if has_forbidden_header_char(key) || has_forbidden_header_char(value) {
+      // Do not echo the offending name: a CRLF-bearing name would turn this
+      // diagnostic into a forged second line in the caller's logs.
       raise ChromaError::InvalidArgument(
-        "header name or value for " + key + " contains CR, LF or NUL",
+        "header name or value contains CR, LF or NUL",
       )
     }
     // `x-chroma-*` headers carry instructions to the transport, not to the
@@ -126,25 +128,63 @@ fn is_internal_header(name : String) -> Bool {
 ///|
 /// Whether an endpoint points at the local machine, where plaintext HTTP
 /// credentials do not leave the host.
+///
+/// The authority is parsed properly: `http://localhost:8000@evil.example`
+/// names `evil.example` as the host (`localhost:8000` is userinfo), and
+/// `http://[::1]:8000` uses a bracketed IPv6 literal. Splitting on the first
+/// `:` got both wrong — the first let a remote host borrow a loopback name,
+/// the second made IPv6 loopback unreachable.
 fn is_loopback_endpoint(endpoint : String) -> Bool {
   let lower = endpoint.to_lower()
   if !lower.has_prefix("http://") {
     return false
   }
-  let rest = lower["http://".length():]
-  let authority = match rest.split_once("/") {
-    Some((prefix, _)) => prefix.to_owned()
-    None => rest.to_owned()
+  let rest = lower["http://".length():].to_owned()
+  let authority = authority_of(rest)
+  // RFC 3986: everything before the last `@` is userinfo, not host.
+  let hostport = authority_hostport(authority)
+  if hostport.has_prefix("[") {
+    return match hostport.split_once("]") {
+      Some((bracketed, _)) => bracketed.to_owned() + "]" == "[::1]"
+      None => false
+    }
   }
-  let host = match authority.split_once(":") {
+  let host = match hostport.split_once(":") {
     Some((prefix, _)) => prefix.to_owned()
-    None => authority
+    None => hostport
   }
   match host {
     "localhost" => true
     "127.0.0.1" => true
-    "[::1]" => true
     _ => false
+  }
+}
+
+///|
+/// The authority part of a relative URL: up to the first `/`, `?` or `#`.
+fn authority_of(rest : String) -> String {
+  for i, c in rest.to_array() {
+    if c == '/' || c == '?' || c == '#' {
+      return rest[:i].to_owned()
+    }
+  }
+  rest
+}
+
+///|
+/// Strips the userinfo prefix of an authority (`user:pass@host:port`).
+fn authority_hostport(authority : String) -> String {
+  let chars = authority.to_array()
+  let mut at = -1
+  for i, c in chars {
+    if c == '@' {
+      at = i
+    }
+  }
+  if at < 0 {
+    authority
+  } else {
+    authority[at + 1:].to_owned()
   }
 }
 
@@ -193,6 +233,7 @@ fn[T : Transport] ChromaClient::send(
     ChromaError::Decode(_) as error => raise error
     ChromaError::InvalidArgument(_) as error => raise error
     ChromaError::Transport(_) as error => raise error
+    ChromaError::PartialFailure(_) as error => raise error
     error => raise ChromaError::Transport(error.to_string())
   }
   // Guard before reading the body of an error: a hostile server or proxy can
@@ -239,18 +280,24 @@ fn guard_response_body(response : Response) -> Unit raise ChromaError {
 fn utf8_byte_length(text : String) -> Int32 {
   let mut bytes = 0
   for c in text {
-    let code = c.to_int()
-    if code < 0x80 {
-      bytes = bytes + 1
-    } else if code < 0x800 {
-      bytes = bytes + 2
-    } else if code < 0x10000 {
-      bytes = bytes + 3
-    } else {
-      bytes = bytes + 4
-    }
+    bytes = bytes + utf8_char_bytes(c)
   }
   bytes
+}
+
+///|
+/// The number of UTF-8 bytes one character occupies.
+fn utf8_char_bytes(c : Char) -> Int32 {
+  let code = c.to_int()
+  if code < 0x80 {
+    1
+  } else if code < 0x800 {
+    2
+  } else if code < 0x10000 {
+    3
+  } else {
+    4
+  }
 }
 
 ///|
@@ -408,23 +455,29 @@ fn[T] ChromaClient::heartbeat_value(
   response : Json,
 ) -> Int64 raise ChromaError {
   ignore(self)
-  let (key, value) = match response {
+  let value = match response {
     Json::Object(fields) =>
-      // `"nanosecond heartbeat"` is the documented key; fall back to the
-      // first field so a renamed envelope still yields a number.
       match fields.get("nanosecond heartbeat") {
-        Some(value) => ("nanosecond heartbeat", value)
+        Some(value) => value
+        // An object with no documented field is not a heartbeat, even if one
+        // of its values happens to be numeric: accepting the first field made
+        // `{"elapsed": 5}` look like a valid timestamp.
         None =>
-          match fields.iter().next() {
-            Some(entry) => entry
-            None => ("", Json::null())
-          }
+          raise ChromaError::Decode(
+            "heartbeat response has no \"nanosecond heartbeat\" field",
+          )
       }
-    other => ("", other)
+    other => other
   }
-  ignore(key)
   match value {
-    Json::Number(n, ..) => n.to_int64()
+    Json::Number(n, ..) => {
+      // Reject non-finite values and anything that cannot round-trip through
+      // an Int64, instead of letting `to_int64` saturate or truncate.
+      if !n.is_finite() || n.to_int64().to_double() != n {
+        raise ChromaError::Decode("heartbeat is not a finite integer timestamp")
+      }
+      n.to_int64()
+    }
     Json::String(s) =>
       @string.parse_int64(s) catch {
         _ => raise ChromaError::Decode("heartbeat is not an integer")

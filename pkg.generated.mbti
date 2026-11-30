@@ -48,6 +48,8 @@ pub fn is_retryable_status(Int32) -> Bool
 
 pub fn join_url(String, String) -> String
 
+pub fn may_retry(Request, Bool) -> Bool
+
 pub fn metadata_from_json(@json.Json) -> Array[(String, MetadataValue)]
 
 pub fn metadata_to_json(Array[(String, MetadataValue)]) -> @json.Json
@@ -64,9 +66,17 @@ pub fn request_retry_delay_ms(Request) -> Int32?
 
 pub fn request_timeout_ms(Request) -> Int32?
 
+pub fn sanitize_url(String) -> String
+
 pub fn validate_batch(Array[Record], reject_duplicate_ids? : Bool) -> Unit raise ChromaError
 
+pub fn validate_embedding_values(Array[Double], String) -> Unit raise ChromaError
+
+pub fn validate_finite(Double, String) -> Unit raise ChromaError
+
 pub fn validate_limit_offset(Int32?, Int32?) -> Unit raise ChromaError
+
+pub fn validate_metadata_values(Array[(String, MetadataValue)], String) -> Unit raise ChromaError
 
 pub fn validate_n_results(Int32) -> Unit raise ChromaError
 

@@ -88,16 +88,19 @@ test "a response above the size limit is refused before it is parsed" {
 }
 
 ///|
-test "heartbeat tolerates a renamed envelope and a bare number" {
+test "heartbeat reads the documented key and refuses a renamed envelope" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"nanosecond heartbeat\": \"123\"}"),
     @chroma-client.Response::json(200, "{\"heartbeat_ns\": \"123\"}"),
-    @chroma-client.Response::json(200, "{\"heartbeat_ns\": \"soon\"}"),
-    @chroma-client.Response::json(200, "{\"heartbeat_ns\": true}"),
+    @chroma-client.Response::json(200, "{\"nanosecond heartbeat\": \"soon\"}"),
+    @chroma-client.Response::json(200, "{\"nanosecond heartbeat\": true}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  // The documented key is `nanosecond heartbeat`; a rename must still yield
-  // the value, and a numeric string must still be read as a number.
+  // A numeric string is still read as a number. A renamed key is not assumed
+  // to be a timestamp: accepting the first arbitrary field used to turn
+  // `{"elapsed": 5}` into a valid heartbeat.
   assert_eq(client.heartbeat(), 123)
+  assert_true(try_catch(() => ignore(client.heartbeat())) is Decode(_))
   assert_true(try_catch(() => ignore(client.heartbeat())) is Decode(_))
   assert_true(try_catch(() => ignore(client.heartbeat())) is Decode(_))
 }

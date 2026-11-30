@@ -391,6 +391,39 @@ test "credentials over an uppercase plaintext scheme are refused" {
 }
 
 ///|
+test "credentials over HTTP are refused when a loopback name is userinfo" {
+  for
+    endpoint in [
+      "http://localhost:8000@evil.example", "http://127.0.0.1:1234@evil.example",
+      "http://localhost:8000@evil.example/",
+    ] {
+    let transport = @chroma-client.MemoryTransport::new()
+    let client = @chroma-client.ChromaClient::new(
+      transport,
+      config=@chroma-client.Config::new(endpoint~).with_token("secret"),
+    )
+    assert_true(
+      try_catch(() => ignore(client.count_collections())) is InvalidArgument(_),
+    )
+    assert_eq(transport.observed().length(), 0)
+  }
+}
+
+///|
+test "IPv6 loopback and userinfo on loopback keep plaintext credentials" {
+  for endpoint in ["http://[::1]:8000", "http://user:pass@localhost:8000"] {
+    let transport = @chroma-client.MemoryTransport::new(responses=[
+      @chroma-client.Response::json(200, "2"),
+    ])
+    let client = @chroma-client.ChromaClient::new(
+      transport,
+      config=@chroma-client.Config::new(endpoint~).with_token("secret"),
+    )
+    assert_eq(client.count_collections(), 2)
+  }
+}
+
+///|
 test "a multibyte body is measured in bytes, not characters" {
   // Below the limit as characters, above it as UTF-8 bytes. The old guard
   // counted characters, so a four-byte-per-character body slipped through.
@@ -425,4 +458,175 @@ test "a UUID-shaped name with the wrong variant is looked up as a name" {
   assert_eq(observed[0].verb, Get)
   assert_eq(observed[1].verb, Put)
   assert_true(observed[1].url.has_suffix("/collections/real-id"))
+}
+
+///|
+test "non-finite embeddings and metadata are refused locally" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let nan = 0.0 / 0.0
+  let positive_infinity = 1.0 / 0.0
+  for value in [nan, positive_infinity, -positive_infinity] {
+    let record = @chroma-client.Record::of_embedding("r1", [value])
+    assert_true(
+      try_catch(() => client.add("c1", [record])) is InvalidArgument(_),
+    )
+    assert_true(
+      try_catch(() => ignore(client.query_embeddings("c1", [[value]])))
+      is InvalidArgument(_),
+    )
+  }
+  let bad = @chroma-client.Record::of_embedding("r1", [1.0], metadata=[
+    ("score", MFloat(nan)),
+  ])
+  assert_true(try_catch(() => client.add("c1", [bad])) is InvalidArgument(_))
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
+test "an error body that echoes credentials is redacted" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      502, "<html>Authorization: Bearer supersecret</html>",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let error = try_catch(() => ignore(client.count_collections()))
+  match error {
+    Status(_, body) => {
+      assert_true(!body.contains("supersecret"))
+      assert_true(body.contains("redacted"))
+    }
+    other => fail("expected a Status error, got " + other.to_string())
+  }
+}
+
+///|
+test "the error-body cap counts UTF-8 bytes" {
+  let body = "😀".repeat(@chroma-client.MAX_ERROR_BODY_BYTES / 4 + 10)
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(500, body),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let error = try_catch(() => ignore(client.count_collections()))
+  match error {
+    Status(_, text) => {
+      // Four bytes per character: the old character-based cap kept ~16 KiB.
+      assert_true(text.length() > 0)
+      assert_true(
+        @utf8.encode(text).length() <= @chroma-client.MAX_ERROR_BODY_BYTES,
+      )
+    }
+    other => fail("expected a Status error, got " + other.to_string())
+  }
+}
+
+///|
+test "a fractional count is a decode error, not a truncation" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "3.9"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  assert_true(try_catch(() => ignore(client.count_collections())) is Decode(_))
+}
+
+///|
+test "delete refuses an empty clause even when ids are present" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let bad = @chroma-client.Filter::new(
+    where_clause=Some(@json.parse("{\"$or\":[]}")),
+    ids=["r1"],
+  )
+  assert_true(
+    try_catch(() => client.delete("c1", filter=bad)) is InvalidArgument(_),
+  )
+  // A conjunction with one real key survives normalization and is allowed.
+  let good = @chroma-client.Filter::new(
+    where_clause=Some(@json.parse("{\"$and\":[],\"b\":{\"$eq\":2}}")),
+    ids=["r1"],
+  )
+  client.delete("c1", filter=good)
+  assert_eq(transport.observed().length(), 1)
+}
+
+///|
+test "a malformed query row is a decode error, not an empty result" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[\"r1\"]}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  assert_true(
+    try_catch(() => ignore(client.query_embeddings("c1", [[1.0]]))) is Decode(_),
+  )
+}
+
+///|
+test "wrong-typed optional cells are decode errors" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[\"r1\"],\"documents\":[42]}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  assert_true(try_catch(() => ignore(client.get("c1"))) is Decode(_))
+}
+
+///|
+test "a 2xx with a corrupt body still counts the chunk as stored" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{}"),
+    @chroma-client.Response::json(200, "not json"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let records = [
+    @chroma-client.Record::of_embedding("r1", [1.0]),
+    @chroma-client.Record::of_embedding("r2", [2.0]),
+  ]
+  let failure = try_catch(() => {
+    client.add(
+      "c1",
+      records,
+      options=@chroma-client.WriteOptions::new(max_batch_size=1),
+    )
+  })
+  match failure {
+    PartialFailure(partial) => {
+      // Both chunks were accepted by the server; only the second response was
+      // corrupt. The count must reflect what landed, not what parsed.
+      assert_eq(partial.sent, 2)
+      assert_true(partial.cause is Decode(_))
+    }
+    other => fail("expected a PartialFailure, got " + other.to_string())
+  }
+}
+
+///|
+test "a PartialFailure raised by a composed transport is not flattened" {
+  let client = @chroma-client.ChromaClient::new(PartialTransport::new())
+  let error = try_catch(() => ignore(client.get("c1")))
+  match error {
+    PartialFailure(partial) => {
+      assert_eq(partial.sent, 3)
+      assert_true(partial.cause is Api(_))
+    }
+    other =>
+      fail("expected the partial failure to survive, got " + other.to_string())
+  }
+}
+
+///|
+struct PartialTransport {}
+
+///|
+fn PartialTransport::new() -> PartialTransport {
+  PartialTransport::{ }
+}
+
+///|
+impl @chroma-client.Transport for PartialTransport with fn send(self, _) {
+  ignore(self)
+  let failure : @chroma-client.PartialFailure = {
+    sent: 3,
+    cause: @chroma-client.api_error(503, "{\"error\":\"Unavailable\"}"),
+  }
+  raise @chroma-client.ChromaError::PartialFailure(failure)
 }

@@ -50,10 +50,9 @@ pub(all) struct ApiError {
 /// only one, or neither, so nothing here is treated as a hard decode failure
 /// and the raw body is always preserved.
 pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
-  // An error body is untrusted input. Keep a bounded prefix for diagnostics:
-  // a proxy can echo the request's Authorization header into an error page,
-  // and callers log `Show` output without expecting a multi-megabyte dump.
-  let body = truncate_error_body(body)
+  // An error body is untrusted input. Keep a bounded prefix for diagnostics,
+  // and never keep one that appears to echo credentials back from the request.
+  let body = redact_credentials(truncate_error_body(body))
   let parsed = @json.parse(body.trim()) catch { _ => Json::null() }
   let fields = match parsed {
     Json::Object(fields) => Some(fields)
@@ -94,11 +93,43 @@ pub fn ApiError::from_json(status : Int32, body : String) -> ApiError {
 ///|
 /// Keeps a bounded prefix of an untrusted error body for diagnostics.
 fn truncate_error_body(body : String) -> String {
-  if body.length() < MAX_ERROR_BODY_BYTES {
-    body
-  } else {
-    body[:MAX_ERROR_BODY_BYTES].to_owned()
+  if utf8_byte_length(body) <= MAX_ERROR_BODY_BYTES {
+    return body
   }
+  // Keep whole characters: slicing a UTF-8 string by a byte count could cut a
+  // multi-byte character in half and produce an invalid string.
+  let out = StringBuilder()
+  let mut bytes = 0
+  for c in body {
+    let size = utf8_char_bytes(c)
+    if bytes + size > MAX_ERROR_BODY_BYTES {
+      break
+    }
+    out.write_char(c)
+    bytes = bytes + size
+  }
+  out.to_string()
+}
+
+///|
+/// Drops a body that looks like it echoes request credentials.
+///
+/// Error pages are untrusted: a proxy can repeat the `Authorization` header
+/// (or an API key from the URL) in its response. Keeping a short prefix is not
+/// enough when the prefix is exactly where the token appears, so such a body
+/// is replaced with a marker both in `ApiError.body` and in `Status`.
+fn redact_credentials(body : String) -> String {
+  let lower = body.to_lower()
+  if lower.contains("authorization") ||
+    lower.contains("bearer ") ||
+    lower.contains("basic ") ||
+    lower.contains("token=") ||
+    lower.contains("api_key") ||
+    lower.contains("apikey") ||
+    lower.contains("password") {
+    return "[error body redacted: it may contain credentials]"
+  }
+  body
 }
 
 ///|
@@ -109,7 +140,7 @@ fn truncate_error_body(body : String) -> String {
 pub fn api_error(status : Int32, body : String) -> ChromaError {
   let parsed = ApiError::from_json(status, body)
   if parsed.error_code == "" && parsed.message == "" {
-    ChromaError::Status(status, truncate_error_body(body))
+    ChromaError::Status(status, redact_credentials(truncate_error_body(body)))
   } else {
     ChromaError::Api(parsed)
   }

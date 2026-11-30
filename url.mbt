@@ -18,6 +18,16 @@ pub fn join_url(base : String, path : String) -> String {
 /// Collection names may contain spaces and other characters that are not
 /// legal in a URL path, so every dynamic segment goes through here.
 pub fn encode_path_segment(segment : String) -> String {
+  // A bare dot-segment is a path instruction to every normalizing proxy and
+  // server, not a literal name. Encode it so a tenant/database/collection
+  // named `..` cannot escape its scope. Longer names such as `v1.0` keep their
+  // dots: only the whole-segment spellings are dangerous.
+  if segment == "." {
+    return "%2E"
+  }
+  if segment == ".." {
+    return "%2E%2E"
+  }
   percent_encode(segment, space_as_plus=false)
 }
 
@@ -34,9 +44,15 @@ pub fn append_query(url : String, params : Array[(String, String)]) -> String {
   if params.length() == 0 {
     return url
   }
+  // A fragment is not part of the query: appending after `#` would put the
+  // parameters inside the fragment, where no server ever reads them.
+  let (base, fragment) = match url.split_once("#") {
+    Some((head, tail)) => (head.to_owned(), tail.to_owned())
+    None => (url, "")
+  }
   let out = StringBuilder()
-  out.write_string(url)
-  out.write_string(if url.contains("?") { "&" } else { "?" })
+  out.write_string(base)
+  out.write_string(if base.contains("?") { "&" } else { "?" })
   let mut first = true
   for param in params {
     let (key, value) = param
@@ -48,7 +64,55 @@ pub fn append_query(url : String, params : Array[(String, String)]) -> String {
     out.write_string("=")
     out.write_string(encode_query_component(value))
   }
+  if fragment != "" {
+    out.write_string("#")
+    out.write_string(fragment)
+  }
   out.to_string()
+}
+
+///|
+/// Removes userinfo and query from a URL before it is put in a log message.
+/// Credentials in either place must not leak through a transport error.
+pub fn sanitize_url(url : String) -> String {
+  let no_fragment = match url.split_once("#") {
+    Some((head, _)) => head.to_owned()
+    None => url
+  }
+  let base = match no_fragment.split_once("?") {
+    Some((head, _)) => head.to_owned()
+    None => no_fragment
+  }
+  match base.split_once("://") {
+    Some((scheme, rest)) =>
+      match rest.split_once("/") {
+        Some((authority, path)) =>
+          scheme.to_owned() +
+          "://" +
+          strip_userinfo(authority) +
+          "/" +
+          path.to_owned()
+        None => scheme.to_owned() + "://" + strip_userinfo(rest)
+      }
+    None => base
+  }
+}
+
+///|
+/// The host part of an authority, i.e. what follows the last `@`.
+fn strip_userinfo(authority : StringView) -> String {
+  let chars = authority.to_array()
+  let mut at = -1
+  for i, c in chars {
+    if c == '@' {
+      at = i
+    }
+  }
+  if at < 0 {
+    authority.to_owned()
+  } else {
+    authority[at + 1:].to_owned()
+  }
 }
 
 ///|

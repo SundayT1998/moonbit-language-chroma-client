@@ -372,3 +372,69 @@ test "the transport and is_retryable agree on what is worth re-sending" {
   assert_true(!error.is_retryable())
   assert_eq(inner.observed().length(), 1)
 }
+
+///|
+test "an enabled policy does not replay non-idempotent writes by default" {
+  for endpoint in ["add", "delete", "collections"] {
+    let inner = @chroma-client.MemoryTransport::new(responses=[
+      @chroma-client.Response::json(
+        500, "{\"error\":\"InternalError\",\"message\":\"boom\"}",
+      ),
+      @chroma-client.Response::json(200, "{}"),
+    ])
+    let client = @chroma-client.ChromaClient::new(
+      @chroma-client.RetryTransport::new(
+        inner,
+        policy=@chroma-client.RetryPolicy::new(enabled=true),
+      ),
+    )
+    let result = if endpoint == "add" {
+      try_catch(() => {
+        ignore(
+          client.add("c1", [@chroma-client.Record::of_embedding("r1", [1.0])]),
+        )
+      })
+    } else if endpoint == "delete" {
+      try_catch(() => {
+        client.delete("c1", filter=@chroma-client.Filter::new(ids=["r1"]))
+      })
+    } else {
+      try_catch(() => ignore(client.create_collection("c1")))
+    }
+    assert_true(result is Api(_))
+    assert_eq(inner.observed().length(), 1)
+  }
+}
+
+///|
+test "an enabled policy still replays idempotent writes" {
+  let inner = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    @chroma-client.RetryTransport::new(
+      inner,
+      policy=@chroma-client.RetryPolicy::new(enabled=true),
+    ),
+  )
+  client.upsert("c1", [@chroma-client.Record::of_embedding("r1", [1.0])])
+  assert_eq(inner.observed().length(), 2)
+  assert_true(inner.observed()[1].url.has_suffix("/upsert"))
+}
+
+///|
+test "non-idempotent retries require an explicit opt-in" {
+  let inner = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(500, "{\"error\":\"InternalError\"}"),
+    @chroma-client.Response::json(200, "{}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    @chroma-client.RetryTransport::new(
+      inner,
+      policy=@chroma-client.RetryPolicy::new(enabled=true),
+    ).with_non_idempotent_retry(),
+  )
+  client.add("c1", [@chroma-client.Record::of_embedding("r1", [1.0])])
+  assert_eq(inner.observed().length(), 2)
+}

@@ -118,14 +118,18 @@ pub fn QueryResult::from_query_json(
 
 ///|
 /// Unwraps the per-query nesting, returning `[]` when the response is empty.
-fn first_row(value : Array[Json]) -> Array[Json] {
+///
+/// A non-empty field whose first row is not an array is a malformed response,
+/// not an empty result: returning `[]` here used to hide real hits behind a
+/// "no results" answer.
+fn first_row(value : Array[Json]) -> Array[Json] raise ChromaError {
   if value.length() == 0 {
-    []
-  } else {
-    match value[0] {
-      Json::Array(items) => items
-      _ => []
-    }
+    return []
+  }
+  match value[0] {
+    Json::Array(items) => items
+    Json::Null => []
+    _ => raise ChromaError::Decode("query response field is not a nested array")
   }
 }
 
@@ -142,24 +146,30 @@ fn string_array(values : Array[Json]) -> Array[String] raise ChromaError {
 }
 
 ///|
-fn optional_string_array(values : Array[Json]) -> Array[String?] {
+fn optional_string_array(
+  values : Array[Json],
+) -> Array[String?] raise ChromaError {
   let out : Array[String?] = []
   for value in values {
     match value {
       Json::String(s) => out.push(Some(s))
-      _ => out.push(None)
+      Json::Null => out.push(None)
+      _ => raise ChromaError::Decode("response contains a non-string value")
     }
   }
   out
 }
 
 ///|
-fn optional_number_array(values : Array[Json]) -> Array[Double?] {
+fn optional_number_array(
+  values : Array[Json],
+) -> Array[Double?] raise ChromaError {
   let out : Array[Double?] = []
   for value in values {
     match value {
       Json::Number(n, ..) => out.push(Some(n))
-      _ => out.push(None)
+      Json::Null => out.push(None)
+      _ => raise ChromaError::Decode("response contains a non-number value")
     }
   }
   out
@@ -252,6 +262,7 @@ fn query_body(
   }
   let items : Array[Json] = []
   for embedding in embeddings {
+    validate_embedding_values(embedding, "query embedding")
     items.push(embedding_to_json(embedding))
   }
   validate_query_inputs("query_embeddings", items, max_inputs=1)

@@ -118,7 +118,7 @@ pub impl AsyncTransport for AsyncHttpTransport with fn send_async(self, request)
         send,
         error=ChromaError::Transport(
           "request to " +
-          request.url +
+          sanitize_url(request.url) +
           " timed out after " +
           timeout_ms.to_string() +
           "ms",

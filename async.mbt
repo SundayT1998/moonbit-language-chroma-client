@@ -41,6 +41,7 @@ async fn[T : AsyncTransport] ChromaClient::send_async(
     ChromaError::Decode(_) as error => raise error
     ChromaError::InvalidArgument(_) as error => raise error
     ChromaError::Transport(_) as error => raise error
+    ChromaError::PartialFailure(_) as error => raise error
     error => raise ChromaError::Transport(error.to_string())
   }
   guard_response_body(response)
@@ -123,6 +124,7 @@ pub async fn[T : AsyncTransport] ChromaClient::get_or_create_collection_async(
   name : String,
   config~ : CollectionConfig = CollectionConfig::new(),
 ) -> Collection raise ChromaError {
+  validate_metadata_values(config.metadata, "collection metadata")
   let path = self.database_prefix() + "/collections"
   Collection::from_json(
     self.send_json_async(
@@ -140,6 +142,7 @@ pub async fn[T : AsyncTransport] ChromaClient::create_collection_async(
   name : String,
   config~ : CollectionConfig = CollectionConfig::new(),
 ) -> Collection raise ChromaError {
+  validate_metadata_values(config.metadata, "collection metadata")
   let path = self.database_prefix() + "/collections"
   Collection::from_json(
     self.send_json_async(
@@ -232,11 +235,14 @@ async fn[T : AsyncTransport] ChromaClient::write_chunks_async(
   let sent : Ref[Int32] = Ref(0)
   let total = records.length()
   let sender : AsyncChunkSender = chunk => {
-    ignore(self.send_json_async(Post, path, body=records_to_columns(chunk)))
+    // Count the chunk as soon as the server accepts it; a corrupt response
+    // body is a decode error, not a reason to replay records that landed.
+    let response = self.send_async(Post, path, body=records_to_columns(chunk))
     sent.val = sent.val + chunk.length()
     on_chunk(sent.val, total)
+    ignore(self.response_json_or_null(response))
   }
-  write_records_async(records, options, reject_duplicate_ids, sender)
+  write_records_async(records, options, reject_duplicate_ids, sender, sent)
 }
 
 ///|
@@ -376,6 +382,10 @@ pub async fn[T : AsyncTransport] ChromaClient::modify_collection_async(
   new_name~ : String? = None,
   metadata~ : Metadata? = None,
 ) -> Unit raise ChromaError {
+  match metadata {
+    Some(values) => validate_metadata_values(values, "collection metadata")
+    None => ()
+  }
   let body = modify_body(new_name, metadata)
   let id = self.resolve_collection_id_async(name)
   let path = self.database_prefix() + "/collections/" + encode_path_segment(id)

@@ -237,16 +237,49 @@ pub impl[T : Transport] Transport for RetryTransport[T] with fn send(
 }
 
 ///|
-/// Whether a request may be re-sent at all. `add` uses POST like every other
-/// write, so the verb alone cannot distinguish an insert from an upsert: the
-/// path ends in `/add`, which is the one endpoint Chroma defines as failing
-/// on an id it has already stored. `GET`, `DELETE`, `PUT` and other `POST`s
-/// are safe to replay by default.
-fn may_retry(request : Request, retry_non_idempotent : Bool) -> Bool {
+/// Whether a request may be re-sent at all.
+///
+/// Replaying `POST /add` collides with ids the first attempt may have stored,
+/// and `POST /delete` may remove a second page, so neither is retried by
+/// default. `POST /collections` and `/databases` create resources and would
+/// report a misleading 409 on replay. The read-only POSTs (`/get`, `/query`)
+/// and the idempotent writes (`/upsert`, `/update`) are safe. `GET` and `PUT`
+/// are always safe; `DELETE` and `PATCH` are not.
+pub fn may_retry(request : Request, retry_non_idempotent : Bool) -> Bool {
   if retry_non_idempotent {
-    true
-  } else {
-    !request.url.has_suffix("/add")
+    return true
+  }
+  match request.verb {
+    Get | Put => true
+    Delete | Patch => false
+    Post => {
+      let path = request_path(request.url)
+      path.has_suffix("/upsert") ||
+      path.has_suffix("/update") ||
+      path.has_suffix("/get") ||
+      path.has_suffix("/query")
+    }
+  }
+}
+
+///|
+/// The path portion of an absolute URL, without query or fragment.
+fn request_path(url : String) -> String {
+  let no_fragment = match url.split_once("#") {
+    Some((head, _)) => head.to_owned()
+    None => url
+  }
+  let no_query = match no_fragment.split_once("?") {
+    Some((head, _)) => head.to_owned()
+    None => no_fragment
+  }
+  match no_query.split_once("://") {
+    Some((_, rest)) =>
+      match rest.split_once("/") {
+        Some((_, path)) => path.to_owned()
+        None => ""
+      }
+    None => no_query
   }
 }
 

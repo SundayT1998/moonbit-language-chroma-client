@@ -44,6 +44,7 @@ pub fn[T : Transport] ChromaClient::get_or_create_collection(
   name : String,
   config~ : CollectionConfig = CollectionConfig::new(),
 ) -> Collection raise ChromaError {
+  validate_metadata_values(config.metadata, "collection metadata")
   let path = self.database_prefix() + "/collections"
   Collection::from_json(
     self.send_json(
@@ -65,6 +66,7 @@ pub fn[T : Transport] ChromaClient::create_collection(
   name : String,
   config~ : CollectionConfig = CollectionConfig::new(),
 ) -> Collection raise ChromaError {
+  validate_metadata_values(config.metadata, "collection metadata")
   let path = self.database_prefix() + "/collections"
   Collection::from_json(
     self.send_json(
@@ -123,6 +125,10 @@ pub fn[T : Transport] ChromaClient::modify_collection(
   new_name~ : String? = None,
   metadata~ : Metadata? = None,
 ) -> Unit raise ChromaError {
+  match metadata {
+    Some(values) => validate_metadata_values(values, "collection metadata")
+    None => ()
+  }
   let body = modify_body(new_name, metadata)
   let id = self.resolve_collection_id(name)
   let path = self.database_prefix() + "/collections/" + encode_path_segment(id)
