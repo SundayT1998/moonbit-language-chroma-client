@@ -29,6 +29,24 @@ test "update rejects an empty batch" {
 }
 
 ///|
+test "update rejects a record with no patch field instead of a silent no-op" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let bare : @chroma-client.Record = {
+    id: "r1",
+    document: None,
+    embedding: None,
+    metadata: [],
+  }
+  let result = try_catch(() => client.update("c1", [bare]))
+  match result {
+    InvalidArgument(message) => assert_true(message.contains("no patch field"))
+    _ => fail("expected InvalidArgument for a patchless update")
+  }
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
 test "a record with neither document nor embedding is rejected locally" {
   let transport = @chroma-client.MemoryTransport::new()
   let client = @chroma-client.ChromaClient::new(transport)

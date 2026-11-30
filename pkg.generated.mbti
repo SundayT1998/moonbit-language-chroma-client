@@ -76,6 +76,8 @@ pub fn validate_query_inputs(String, Array[@json.Json], max_inputs? : Int32) -> 
 
 pub fn validate_records(Array[Record], require_embedding? : Bool) -> Unit raise ChromaError
 
+pub fn validate_update_patch(Array[Record]) -> Unit raise ChromaError
+
 pub fn where_and(Array[@json.Json]) -> @json.Json
 
 pub fn where_document_and(Array[@json.Json]) -> @json.Json

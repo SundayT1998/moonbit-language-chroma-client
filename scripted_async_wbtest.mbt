@@ -699,6 +699,22 @@ async test "update_async accepts records without a vector" {
 }
 
 ///|
+async test "update_async rejects a patchless record before sending" {
+  let transport = ScriptedAsyncTransport::new()
+  let client = ChromaClient::new(transport)
+  let bare : Record = {
+    id: "a",
+    document: None,
+    embedding: None,
+    metadata: [],
+  }
+  assert_true(
+    try_async(() => client.update_async("c1", [bare])) is InvalidArgument(_),
+  )
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
 async test "modify_collection_async refuses a name that does not exist" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(404, "{\"error\":\"NotFound\"}"),

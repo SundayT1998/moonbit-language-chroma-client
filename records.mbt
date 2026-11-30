@@ -114,6 +114,30 @@ pub fn records_to_columns(records : Array[Record]) -> Json {
 }
 
 ///|
+/// Rejects an update batch that would send no patch at all.
+///
+/// `records_to_columns` always emits `ids` and `embeddings` (with `null` cells
+/// when the record has no vector), and `update` drops filter paging fields.
+/// A record with no document, no embedding and no metadata therefore produces
+/// a body Chroma accepts but treats as a silent no-op: the caller believes the
+/// update succeeded. Refuse it locally, naming the offending record.
+pub fn validate_update_patch(records : Array[Record]) -> Unit raise ChromaError {
+  for index, record in records {
+    if record.document is None && record.embedding is None {
+      if record.metadata.length() == 0 {
+        raise ChromaError::InvalidArgument(
+          "record at index " +
+          index.to_string() +
+          " (id " +
+          record.id +
+          ") has no patch field; update needs at least one document, embedding or metadata entry",
+        )
+      }
+    }
+  }
+}
+
+///|
 /// A row returned by `get` or `query`.
 #derive(Eq, Debug)
 pub(all) struct QueryResult {
@@ -333,6 +357,8 @@ pub fn[T : Transport] ChromaClient::upsert(
 /// Updates the document, metadata or embedding of existing records.
 ///
 /// Records are matched by id; ids that do not exist are ignored by Chroma.
+/// At least one of those three fields must be present per record: an update
+/// with nothing to patch is refused locally instead of being a silent no-op.
 pub fn[T : Transport] ChromaClient::update(
   self : ChromaClient[T],
   collection_id : String,
@@ -345,6 +371,7 @@ pub fn[T : Transport] ChromaClient::update(
   // exactly what `records_to_columns` emits.
   validate_records(records, require_embedding=false)
   validate_batch(records, reject_duplicate_ids=false)
+  validate_update_patch(records)
   // An update is a write: it carries the records plus the clauses that pick
   // which ones, and nothing that describes a response. That rules out
   // `include` (it selects *returned* columns) and `offset` (no write endpoint

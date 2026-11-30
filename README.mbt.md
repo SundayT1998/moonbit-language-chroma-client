@@ -457,9 +457,12 @@ let with_metadata = Record::of_embedding("r3", [1.0, 1.0]).with_metadata([
 ```
 
 `add` and `upsert` require the vector; `update` does not, because an update
-patches a record by id and a missing field means "leave this one alone". A
-batch that `add` would have to reject is refused before a request is built, so
-the failure names the record instead of arriving as a server-side 422.
+patches a record by id and a missing field means "leave this one alone". It
+does require **at least one** of document, embedding or metadata per record:
+a record with nothing to patch would produce a request Chroma silently
+ignores, so it is refused locally. A batch that `add` would have to reject is
+refused before a request is built, so the failure names the record instead of
+arriving as a server-side 422.
 
 ## Errors
 
@@ -573,7 +576,8 @@ Arguments Chroma would reject outright are caught before a request is built,
 so a bug in your code surfaces as a `InvalidArgument` with a sentence rather
 than a 400 and a round-trip:
 
-- an empty `records` batch on `add` / `upsert` / `update`;
+- an empty `records` batch on `add` / `upsert` / `update`, or an `update` record
+  with no document, embedding or metadata to patch;
 - a record with an empty `id`, or with neither a `document` nor an
   `embedding` (and, on `add` / `upsert`, a document without a vector);
 - an empty `embeddings` list, or more than one embedding, on

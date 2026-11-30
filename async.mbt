@@ -262,6 +262,7 @@ pub async fn[T : AsyncTransport] ChromaClient::upsert_async(
 /// Updates the document, metadata or embedding of existing records.
 ///
 /// Records are matched by id; ids that do not exist are ignored by Chroma.
+/// At least one patch field per record is required, as in `update`.
 pub async fn[T : AsyncTransport] ChromaClient::update_async(
   self : ChromaClient[T],
   collection_id : String,
@@ -273,6 +274,7 @@ pub async fn[T : AsyncTransport] ChromaClient::update_async(
   // tells Chroma to leave that field alone.
   validate_records(records, require_embedding=false)
   validate_batch(records, reject_duplicate_ids=false)
+  validate_update_patch(records)
   // Same body as `update`: records plus the clauses that pick them, with no
   // `include` / `offset` — a write returns nothing and pages nothing.
   let body : Map[String, Json] = match records_to_columns(records) {
