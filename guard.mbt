@@ -269,9 +269,14 @@ pub fn no_progress(sent : Int32, total : Int32) -> Unit {
 /// conjunction Chroma understands: the server answers 400
 /// ("Invalid where clause") for most shapes and silently ignores the extra
 /// top-level key for some, which is worse because the caller gets records they
-/// did not filter for. This folds a top-level key that sits next to `$and` /
-/// `$or` into that operator's operand list, so both spellings mean the same
-/// thing and nothing is dropped.
+/// did not filter for. This folds flat keys sitting next to `$and` into its
+/// operand list, so both spellings mean the same thing and nothing is dropped.
+///
+/// For `$or` the fold would change the meaning: `{"$or": [A], "b": B}` reads
+/// as `(A OR B)`, not `A AND B`, so folding `b` into the `$or` operands would
+/// widen the filter and could delete records the caller excluded. Instead the
+/// whole clause is wrapped in `{"$and": [{"$or": [A]}, {"b": B}]}`, which
+/// preserves the conjunction Chroma's flat form meant.
 ///
 /// A clause with no operator at the top level is returned unchanged.
 pub fn normalize_where(clause : Json) -> Json {
@@ -301,11 +306,27 @@ pub fn normalize_where(clause : Json) -> Json {
           // A malformed operand list is the server's to report.
           return clause
       }
+      let plain : Array[Json] = []
       for entry in plain_entries {
         let (key, value) = entry
         let single : Map[String, Json] = Map([])
         single[key] = value
-        operands.push(Json::object(single))
+        plain.push(Json::object(single))
+      }
+      if operator == "$or" {
+        // `$or` next to a flat key is a conjunction of the OR and that key.
+        // Folding the key into the OR would widen the filter and could delete
+        // records the caller meant to keep, so wrap the two instead.
+        let operator_clause : Map[String, Json] = Map([])
+        operator_clause[operator] = Json::array(operands)
+        let conjunctions = [Json::object(operator_clause)]
+        for condition in plain {
+          conjunctions.push(condition)
+        }
+        return where_and(conjunctions)
+      }
+      for condition in plain {
+        operands.push(condition)
       }
       let wrapped : Map[String, Json] = Map([])
       wrapped[operator] = Json::array(operands)
