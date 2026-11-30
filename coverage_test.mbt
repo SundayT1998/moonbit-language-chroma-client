@@ -320,23 +320,28 @@ test "query forwards the document clause and an explicit include" {
 ///|
 test "query tolerates a malformed per-query row" {
   // A query response nests one row per query embedding. A row that is not an
-  // array (or an id that is not a string) must degrade to an empty result
-  // rather than crash the decoder.
+  // array must degrade to an empty result rather than crash the decoder.
   let transport = @chroma-client.MemoryTransport::new(responses=[
-    @chroma-client.Response::json(
-      200, "{\"ids\":[null],\"documents\":[[1]],\"embeddings\":[[\"x\"]],\"metadatas\":[[[]]],\"distances\":[[\"y\"]]}",
-    ),
+    @chroma-client.Response::json(200, "{\"ids\":[null]}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
   let result = client.query_embeddings("c1", [[1.0]])
-  // `ids: [null]` is a row that is not an array: the malformed row leaves no
-  // ids, and each column is padded to match them rather than keeping entries
-  // that belong to no id. A value of the wrong type inside a well-formed row
-  // becomes `None` instead (`guard_test.mbt`).
+  // `ids: [null]` is a row that is not an array, so there are no ids and the
+  // absent columns stay empty. A value of the wrong type inside a well-formed
+  // row becomes `None` instead (`guard_test.mbt`).
   assert_eq(result.ids, [])
   assert_eq(result.documents, [])
   assert_eq(result.embeddings, [])
   assert_eq(result.distances, [])
+  // A non-empty column with no IDs would be silently dropped data: refuse it.
+  let overlong = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[null],\"documents\":[[1]]}"),
+  ])
+  let decoder = @chroma-client.ChromaClient::new(overlong)
+  assert_true(
+    try_catch(() => ignore(decoder.query_embeddings("c1", [[1.0]])))
+    is Decode(_),
+  )
 }
 
 ///|

@@ -265,6 +265,36 @@ test "a query row that matched nothing pads its columns to the ids" {
 }
 
 ///|
+test "an overlong query column is a decode error, not a silent truncation" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      200, "{\"ids\":[[\"r1\"]],\"documents\":[[\"x\",\"y\"]]}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = try_catch(() => ignore(client.query_embeddings("c1", [[1.0]])))
+  match result {
+    Decode(message) => assert_true(message.contains("documents"))
+    _ => fail("expected Decode for an overlong column")
+  }
+}
+
+///|
+test "an overlong get column is a decode error" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      200, "{\"ids\":[\"a\"],\"metadatas\":[{\"k\":\"v\"},{\"k\":\"w\"}]}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = try_catch(() => ignore(client.get("c1")))
+  match result {
+    Decode(message) => assert_true(message.contains("metadatas"))
+    _ => fail("expected Decode for an overlong column")
+  }
+}
+
+///|
 test "a query result with no rows at all keeps its columns empty" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{\"ids\":[[]]}"),

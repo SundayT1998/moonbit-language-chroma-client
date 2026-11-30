@@ -610,7 +610,8 @@ on the request:
   `log_position`, `version`, and everything `include` controls (`documents`,
   `embeddings`, `metadatas`, `distances`) may legitimately be absent. For both
   `get` and `query` results, short columns are padded to `ids.length()` with
-  `None` / `[]`, so every column can be indexed by the same position.
+  `None` / `[]`, so every column can be indexed by the same position; a column
+  longer than `ids` is a `Decode` error rather than a silent truncation.
 
 ## Examples
 

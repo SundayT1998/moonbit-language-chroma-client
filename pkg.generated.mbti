@@ -56,7 +56,7 @@ pub fn no_progress(Int32, Int32) -> Unit
 
 pub fn normalize_where(@json.Json) -> @json.Json
 
-pub fn pad_query_result(QueryResult) -> QueryResult
+pub fn pad_query_result(QueryResult) -> QueryResult raise ChromaError
 
 pub fn records_to_columns(Array[Record]) -> @json.Json
 

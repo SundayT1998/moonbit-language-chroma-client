@@ -240,7 +240,10 @@ result.documents  // [Some("d1"), None]   ← padded, not []
 
 The alternative — leaving the column short — is the bug: the arrays would
 describe different numbers of records and only fail later, at the index
-expression, far from the response that caused it.
+expression, far from the response that caused it. The mirror case is also
+rejected: a column *longer* than `ids` would mean silently discarding cells,
+so `pad_query_result` raises `Decode` naming the column instead. The same
+padding and the same error apply to flat `get` results.
 
 ## 6. Endpoints that look alike but are not
 

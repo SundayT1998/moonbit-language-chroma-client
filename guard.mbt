@@ -365,19 +365,36 @@ pub fn is_empty_clause(clause : Json) -> Bool {
 /// runtime (index out of bounds) in a caller that loops over `ids`, which is
 /// the natural way to read a result. Here the missing cells become `None`, so
 /// the arrays line up with `ids` no matter what the server sent.
-pub fn pad_query_result(result : QueryResult) -> QueryResult {
+///
+/// A column *longer* than `ids` is a different failure: silently dropping the
+/// extra cells would lose data, so it raises `Decode` naming the column.
+pub fn pad_query_result(result : QueryResult) -> QueryResult raise ChromaError {
   let rows = result.ids.length()
-  {
-    ids: result.ids,
-    documents: pad_to(result.documents, rows, None),
-    embeddings: pad_to(result.embeddings, rows, None),
-    distances: pad_to(result.distances, rows, None),
-    metadatas: pad_metadata_to(result.metadatas, rows),
-  }
+  let documents = pad_to(result.documents, rows, None, "documents")
+  let embeddings = pad_to(result.embeddings, rows, None, "embeddings")
+  let distances = pad_to(result.distances, rows, None, "distances")
+  let metadatas = pad_metadata_to(result.metadatas, rows)
+  { ids: result.ids, documents, embeddings, distances, metadatas, }
 }
 
 ///|
-fn[T] pad_to(values : Array[T?], rows : Int32, filler : T?) -> Array[T?] {
+fn[T] pad_to(
+  values : Array[T?],
+  rows : Int32,
+  filler : T?,
+  column : String,
+) -> Array[T?] raise ChromaError {
+  if values.length() > rows {
+    raise ChromaError::Decode(
+      "response column " +
+      column +
+      " is longer than ids (" +
+      values.length().to_string() +
+      " > " +
+      rows.to_string() +
+      ")",
+    )
+  }
   let out : Array[T?] = []
   for value in values {
     out.push(value)
@@ -385,23 +402,29 @@ fn[T] pad_to(values : Array[T?], rows : Int32, filler : T?) -> Array[T?] {
   while out.length() < rows {
     out.push(filler)
   }
-  if out.length() > rows {
-    return out[:rows].to_owned()
-  }
   out
 }
 
 ///|
-fn pad_metadata_to(values : Array[Metadata], rows : Int32) -> Array[Metadata] {
+fn pad_metadata_to(
+  values : Array[Metadata],
+  rows : Int32,
+) -> Array[Metadata] raise ChromaError {
+  if values.length() > rows {
+    raise ChromaError::Decode(
+      "response column metadatas is longer than ids (" +
+      values.length().to_string() +
+      " > " +
+      rows.to_string() +
+      ")",
+    )
+  }
   let out : Array[Metadata] = []
   for value in values {
     out.push(value)
   }
   while out.length() < rows {
     out.push([])
-  }
-  if out.length() > rows {
-    return out[:rows].to_owned()
   }
   out
 }
