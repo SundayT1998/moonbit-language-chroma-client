@@ -572,17 +572,29 @@ fn validate_records_per_record(
 }
 
 ///|
-/// Rejects a query whose inputs would be refused server-side.
+/// Rejects a query whose inputs would be refused server-side, or that this
+/// client cannot represent.
 ///
 /// `label` names the field in the error message so a caller passing both
-/// texts and vectors can tell which one was empty.
+/// texts and vectors can tell which one was empty. `max_inputs` caps how many
+/// inputs the client accepts: `QueryResult` holds one row, so a query with
+/// several embeddings would have all but the first silently dropped.
 pub fn validate_query_inputs(
   label : String,
   inputs : Array[Json],
+  max_inputs~ : Int32 = -1,
 ) -> Unit raise ChromaError {
   if inputs.length() == 0 {
     raise ChromaError::InvalidArgument(
       label + " must not be empty; a query needs at least one input",
+    )
+  }
+  if max_inputs > 0 && inputs.length() > max_inputs {
+    raise ChromaError::InvalidArgument(
+      label +
+      " accepts exactly one input; this client returns one result row, so sending " +
+      inputs.length().to_string() +
+      " would silently drop all but the first. Issue one query per embedding",
     )
   }
 }

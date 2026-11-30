@@ -217,8 +217,13 @@ pages).
 ## 5. A query result is columnar *twice*
 
 `query` answers with one row per query embedding, and each field is again a
-column of that row. A row that matched nothing comes back short: `ids` has no
-entry, `documents` may have one, `embeddings` (not requested) has none.
+column of that row. This client sends exactly one query embedding per request
+and rejects a second one in `validate_query_inputs`: `QueryResult` represents
+a single row, so accepting several would silently discard every row but the
+first. Callers needing several query vectors issue one query per vector.
+
+A row that matched nothing comes back short: `ids` has no entry, `documents`
+may have one, `embeddings` (not requested) has none.
 
 The natural way to read a result is to loop over `ids` and index the other
 columns; on a short row that is an out-of-bounds read at runtime, which in

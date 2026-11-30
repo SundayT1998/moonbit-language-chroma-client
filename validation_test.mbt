@@ -117,6 +117,24 @@ test "query_embeddings rejects an empty vector list" {
 }
 
 ///|
+test "query_embeddings rejects multiple vectors instead of dropping rows" {
+  // The response carries one row per query embedding, but QueryResult models
+  // one row: accepting two vectors would quietly return only the first.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":[[\"r1\"],[\"r2\"]]}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = try_catch(() => {
+    ignore(client.query_embeddings("c1", [[1.0], [2.0]]))
+  })
+  match result {
+    InvalidArgument(message) => assert_true(message.contains("one input"))
+    _ => fail("expected InvalidArgument for a multi-vector query")
+  }
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
 test "a response above the size limit is reported, not truncated" {
   // one byte past the limit, built without allocating it twice
   let body = "[" + " ".repeat(@chroma-client.MAX_RESPONSE_BYTES) + "]"

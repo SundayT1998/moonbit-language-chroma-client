@@ -72,7 +72,7 @@ pub fn validate_n_results(Int32) -> Unit raise ChromaError
 
 pub fn validate_paging(Int32?, Int32?) -> Unit raise ChromaError
 
-pub fn validate_query_inputs(String, Array[@json.Json]) -> Unit raise ChromaError
+pub fn validate_query_inputs(String, Array[@json.Json], max_inputs? : Int32) -> Unit raise ChromaError
 
 pub fn validate_records(Array[Record], require_embedding? : Bool) -> Unit raise ChromaError
 

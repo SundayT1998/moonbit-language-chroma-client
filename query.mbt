@@ -88,9 +88,11 @@ pub fn QueryResult::from_json(json : Json) -> QueryResult raise ChromaError {
 
 ///|
 /// Reads a query response, where each field is an array with one entry per
-/// query embedding. Returns the result for the first embedding.
+/// query embedding. The client sends exactly one embedding per query, so the
+/// first row is the whole result; the response is still nested because that is
+/// Chroma's wire format.
 ///
-/// Unlike `from_query_json`, the nested `ids` may legitimately be missing
+/// Unlike `from_json`, the nested `ids` may legitimately be missing
 /// when the query matched nothing, so an absent field still means "no
 /// results" here.
 pub fn QueryResult::from_query_json(
@@ -201,6 +203,11 @@ fn embedding_array(values : Array[Json]) -> Array[Embedding?] raise ChromaError 
 /// back. `filter.limit` / `filter.offset` are not query parameters in Chroma
 /// and are therefore not forwarded — use `n_results` for the result count and
 /// `get` for paging.
+///
+/// Exactly one query embedding is accepted. Chroma answers a multi-vector
+/// query with one result row per vector, but `QueryResult` models a single
+/// row; returning only the first would silently drop the rest, so a second
+/// vector is rejected locally with `InvalidArgument`.
 pub fn[T : Transport] ChromaClient::query_embeddings(
   self : ChromaClient[T],
   collection_id : String,
@@ -243,7 +250,7 @@ fn query_body(
   for embedding in embeddings {
     items.push(embedding_to_json(embedding))
   }
-  validate_query_inputs("query_embeddings", items)
+  validate_query_inputs("query_embeddings", items, max_inputs=1)
   let body : Map[String, Json] = Map([])
   body["query_embeddings"] = Json::array(items)
   body["n_results"] = Json::number(n_results.to_double())

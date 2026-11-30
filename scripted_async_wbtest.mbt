@@ -278,6 +278,13 @@ async test "query_embeddings_async sends vectors and validates inputs" {
     })
     is InvalidArgument(_),
   )
+  // A second vector would produce a second result row that QueryResult cannot
+  // hold; refuse it instead of returning only the first row.
+  assert_true(
+    try_async(() => ignore(client.query_embeddings_async("c1", [[1.0], [2.0]])))
+    is InvalidArgument(_),
+  )
+  assert_eq(transport.observed().length(), 1)
 }
 
 ///|

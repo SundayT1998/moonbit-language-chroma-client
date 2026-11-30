@@ -429,7 +429,11 @@ and Chroma will then answer with an error.
 `query_embeddings` accepts `n_results` and rejects values `<= 0` the same way.
 A query carries `where`, `where_document` and `ids` (`Filter::new(ids=[...])`
 restricts the search to known records, like chroma-go's `WithIDs`); `limit` and
-`offset` have no meaning on a query and are not forwarded.
+`offset` have no meaning on a query and are rejected locally. **One query
+embedding per call:** Chroma returns one result row per vector, but
+`QueryResult` holds one row, so passing a second vector raises `InvalidArgument`
+instead of silently returning only the first row's neighbours. Issue one query
+per embedding when you have several.
 
 ## Records and vectors
 
@@ -572,7 +576,8 @@ than a 400 and a round-trip:
 - an empty `records` batch on `add` / `upsert` / `update`;
 - a record with an empty `id`, or with neither a `document` nor an
   `embedding` (and, on `add` / `upsert`, a document without a vector);
-- an empty `embeddings` list on `query_embeddings`;
+- an empty `embeddings` list, or more than one embedding, on
+  `query_embeddings`;
 - `n_results <= 0`, a negative `limit` or `offset`, and a `delete` whose filter
   names nothing, or whose `limit` comes without a `where` clause;
 - a write batch that names the same id twice (both positions are reported —
