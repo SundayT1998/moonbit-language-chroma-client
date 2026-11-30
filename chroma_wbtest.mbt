@@ -403,18 +403,21 @@ async test "get returns only the columns include asks for" {
   guard chroma_endpoint() is Some(_) else { return }
   with_collection("get-include", (client, collection) => {
     client.add_async(collection.id, [
-      Record::of_embedding("a", [1.0, 0.0], metadata=[("k", MString("v"))]),
+      Record::of_embedding("a", [1.0, 0.0], metadata=[("k", MString("v"))]).with_document(
+        "hello",
+      ),
     ])
     // `ids_only` must not come back with documents or metadatas: the server
     // decides which columns exist, so this is the one place the include array
-    // is really exercised.
+    // is really exercised. Absent columns are padded with one None / [] cell
+    // per id, so length is 1 even though no value came back.
     let ids_only = client.get_async(
       collection.id,
       include_fields=Include::ids_only(),
     )
     assert_eq(ids_only.ids, ["a"])
-    assert_eq(ids_only.documents.length(), 0)
-    assert_eq(ids_only.metadatas.length(), 0)
+    assert_eq(ids_only.documents, [None])
+    assert_eq(ids_only.metadatas, [[]])
     // `Include::all()` brings the vector back.
     let everything = client.get_async(
       collection.id,
