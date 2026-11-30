@@ -29,6 +29,7 @@
 - 错误体脱敏只按关键字匹配：服务器原文回显已配置的凭据值时，整段错误体被替换为脱敏标记（[error.mbt](../error.mbt)、[client.mbt](../client.mbt)、[async.mbt](../async.mbt)）。
 - 日志注入：服务端错误文本与调用方传入的 id / key / name 现在统一折叠 CR / LF / NUL 等控制字符（[error.mbt](../error.mbt) 及各校验点）。
 - 畸形 query 列静默变空：顶层错类型列与错类型 embedding 单元格现在都抛 `Decode`（[query.mbt](../query.mbt)）。
+- 规范化后隐藏的空 `$or`：`is_empty_clause` 递归检查嵌套布尔操作数，`delete` 不再看似成功却什么都没删（[guard.mbt](../guard.mbt)）。
 
 ## 仍然存在的问题
 

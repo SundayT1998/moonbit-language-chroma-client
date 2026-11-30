@@ -397,7 +397,9 @@ pub fn normalize_where(clause : Json) -> Json {
 /// A non-empty clause counts as a filter: `{"tag": {"$eq": "a"}}`,
 /// `{"$and": [..]}`, `{"a": .., "b": ..}` and even a malformed
 /// `{"$and": "x"}` are all the server's to judge. `$nor` and anything else
-/// that is not an object are the same: unknown, so not "empty".
+/// that is not an object are the same: unknown, so not "empty". The scan is
+/// recursive so an empty operator nested under a normalized `$and` is still
+/// recognized.
 pub fn is_empty_clause(clause : Json) -> Bool {
   match clause {
     Json::Object(fields) => {
@@ -408,9 +410,31 @@ pub fn is_empty_clause(clause : Json) -> Bool {
         let (key, value) = entry
         if key == "$and" || key == "$or" {
           match value {
-            Json::Array(items) => if items.is_empty() { return true }
+            Json::Array(items) => {
+              if items.is_empty() {
+                return true
+              }
+              // `normalize_where` can wrap an empty `$or` inside a real `$and`
+              // when a flat key sits beside it. Checking only the top level
+              // let such a filter through and deleted nothing.
+              for item in items {
+                if is_empty_clause(item) {
+                  return true
+                }
+              }
+            }
             _ => ()
           }
+        } else if is_empty_clause(value) {
+          return true
+        }
+      }
+      false
+    }
+    Json::Array(items) => {
+      for item in items {
+        if is_empty_clause(item) {
+          return true
         }
       }
       false

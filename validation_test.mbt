@@ -617,6 +617,20 @@ test "delete refuses an empty clause even when ids are present" {
 }
 
 ///|
+test "delete refuses an empty $or hidden by normalization" {
+  let transport = @chroma-client.MemoryTransport::new()
+  let client = @chroma-client.ChromaClient::new(transport)
+  let bad = @chroma-client.Filter::new(
+    where_clause=Some(@json.parse("{\"$or\":[],\"b\":{\"$eq\":1}}")),
+    ids=["r1"],
+  )
+  assert_true(
+    try_catch(() => client.delete("c1", filter=bad)) is InvalidArgument(_),
+  )
+  assert_eq(transport.observed().length(), 0)
+}
+
+///|
 test "a malformed query row is a decode error, not an empty result" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{\"ids\":[\"r1\"]}"),
