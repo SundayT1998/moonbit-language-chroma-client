@@ -1,5 +1,4 @@
 import {
-  "moonbitlang/async",
   "moonbitlang/core/env",
   "SundayT1998/chroma-client" @chroma,
 }
