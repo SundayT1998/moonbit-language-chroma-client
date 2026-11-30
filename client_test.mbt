@@ -685,6 +685,25 @@ test "modify_collection rejects a name no collection has" {
 }
 
 ///|
+test "get pads short columns so ids and every column stay indexable" {
+  // A get response is flat, but Chroma can still return fewer cells in an
+  // optional column than there are ids. Reading documents[1] must not abort.
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      200, "{\"ids\":[\"a\",\"b\"],\"documents\":[\"x\"],\"metadatas\":[{\"k\":\"v\"}]}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  let result = client.get("c1")
+  assert_eq(result.ids, ["a", "b"])
+  assert_eq(result.documents, [Some("x"), None])
+  assert_eq(result.metadatas.length(), 2)
+  assert_eq(result.metadatas[1], [])
+  assert_eq(result.distances, [None, None])
+  assert_eq(result.embeddings, [None, None])
+}
+
+///|
 test "peek posts a bounded limit and decodes a flat result" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(

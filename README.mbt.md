@@ -608,7 +608,9 @@ on the request:
   and a broken response are different answers;
 - optional and missing ⇒ empty default. `metadata`, `configuration`,
   `log_position`, `version`, and everything `include` controls (`documents`,
-  `embeddings`, `metadatas`, `distances`) may legitimately be absent.
+  `embeddings`, `metadatas`, `distances`) may legitimately be absent. For both
+  `get` and `query` results, short columns are padded to `ids.length()` with
+  `None` / `[]`, so every column can be indexed by the same position.
 
 ## Examples
 

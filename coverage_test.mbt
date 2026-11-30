@@ -534,11 +534,12 @@ test "a non-object json body decodes as empty optional fields" {
   let client = @chroma-client.ChromaClient::new(transport)
   let result = client.get("c1")
   assert_eq(result.ids, ["a"])
-  // Nothing was included, so every optional column is empty.
-  assert_eq(result.documents, [])
-  assert_eq(result.metadatas, [])
-  assert_eq(result.distances, [])
-  assert_eq(result.embeddings, [])
+  // Nothing was included, so every optional column is padded with one None
+  // / [] cell: a caller can index all columns by the id's position.
+  assert_eq(result.documents, [None])
+  assert_eq(result.metadatas, [[]])
+  assert_eq(result.distances, [None])
+  assert_eq(result.embeddings, [None])
 }
 
 ///|
@@ -774,8 +775,8 @@ test "a scalar response decodes as empty optional fields" {
     @chroma-client.Response::json(200, "{\"ids\":\"a\"}"),
   ])
   let client = @chroma-client.ChromaClient::new(transport)
-  assert_eq(client.get("c1").embeddings, [])
-  // A non-array `ids` is still a decode error, so the empty defaults above
+  assert_eq(client.get("c1").embeddings, [None])
+  // A non-array `ids` is still a decode error, so the padded defaults above
   // are not hiding a malformed result entirely.
   assert_true(try_catch(() => ignore(client.get("c1"))) is Decode(_))
 }

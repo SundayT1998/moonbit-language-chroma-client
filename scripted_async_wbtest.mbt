@@ -257,6 +257,18 @@ async test "get_async posts the filter and decodes the result" {
 }
 
 ///|
+async test "get_async pads a short column to the ids" {
+  let transport = ScriptedAsyncTransport::new(responses=[
+    Response::json(200, "{\"ids\":[\"a\",\"b\"],\"documents\":[\"x\"]}"),
+  ])
+  let client = ChromaClient::new(transport)
+  let result = client.get_async("c1")
+  assert_eq(result.ids, ["a", "b"])
+  assert_eq(result.documents, [Some("x"), None])
+  assert_eq(result.metadatas, [[], []])
+}
+
+///|
 async test "query_embeddings_async sends vectors and validates inputs" {
   let transport = ScriptedAsyncTransport::new(responses=[
     Response::json(200, "{\"ids\":[[\"a\"]],\"distances\":[[0.5]]}"),

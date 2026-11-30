@@ -77,13 +77,17 @@ fn Include::to_json(self : Include) -> Json {
 /// decode error rather than an empty result: an empty `ids` is a valid
 /// answer, a missing one means the response is not a result set. The
 /// remaining fields depend on `include`, so they stay optional.
+///
+/// The columns are padded to `ids.length()` just like query rows: Chroma can
+/// return a short `documents` / `metadatas` column, and a caller that loops
+/// over `ids` must be able to index every other column by the same position.
 pub fn QueryResult::from_json(json : Json) -> QueryResult raise ChromaError {
   let ids = string_array(required_array(json, "ids"))
   let documents = optional_string_array(optional_array(json, "documents"))
   let metadatas = metadata_array(optional_array(json, "metadatas"))
   let distances = optional_number_array(optional_array(json, "distances"))
   let embeddings = embedding_array(optional_array(json, "embeddings"))
-  { ids, documents, embeddings, metadatas, distances, }
+  pad_query_result({ ids, documents, embeddings, metadatas, distances, })
 }
 
 ///|

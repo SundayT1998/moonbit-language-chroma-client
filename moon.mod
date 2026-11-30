@@ -11,7 +11,7 @@
 
 name = "SundayT1998/chroma-client"
 
-version = "0.1.3"
+version = "0.1.4"
 
 readme = "README.mbt.md"
 
