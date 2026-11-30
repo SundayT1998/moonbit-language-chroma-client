@@ -132,6 +132,7 @@ pub fn ChromaError::is_retryable(Self) -> Bool
 pub fn ChromaError::message(Self) -> String
 pub fn ChromaError::not_equal(Self, Self) -> Bool
 pub fn ChromaError::output(Self, &Logger) -> Unit
+pub fn ChromaError::redact_secrets(Self, Array[String]) -> Self
 pub fn ChromaError::status_code(Self) -> Int32?
 pub fn ChromaError::to_string(Self) -> String
 

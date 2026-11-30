@@ -127,9 +127,59 @@ fn redact_credentials(body : String) -> String {
     lower.contains("api_key") ||
     lower.contains("apikey") ||
     lower.contains("password") {
-    return "[error body redacted: it may contain credentials]"
+    return REDACTED_BODY
   }
   body
+}
+
+///|
+/// The marker used when an untrusted body may carry credentials.
+const REDACTED_BODY : String = "[error body redacted: it may contain credentials]"
+
+///|
+/// Drops an error whose body echoes one of the caller's configured secrets.
+///
+/// Keyword matching in `ApiError::from_json` catches the usual `Authorization`
+/// / API-key spellings, but a server that replies with the bare token has no
+/// marker to match. Client requests therefore re-check the error against the
+/// credential values they actually sent, including values a retry wrapper
+/// saw before the client did. The whole body is replaced rather than patched:
+/// an error page that quotes a secret is not trustworthy diagnostics.
+pub fn ChromaError::redact_secrets(
+  self : ChromaError,
+  secrets : Array[String],
+) -> ChromaError {
+  if secrets.is_empty() {
+    return self
+  }
+  match self {
+    Api(error) =>
+      if contains_secret(error.body, secrets) {
+        api_error(error.status, REDACTED_BODY)
+      } else {
+        self
+      }
+    Status(code, body) =>
+      if contains_secret(body, secrets) {
+        ChromaError::Status(code, REDACTED_BODY)
+      } else {
+        self
+      }
+    _ => self
+  }
+}
+
+///|
+/// Whether an untrusted body contains any configured secret verbatim.
+fn contains_secret(body : String, secrets : Array[String]) -> Bool {
+  for secret in secrets {
+    // Short strings occur in ordinary prose; matching them would discard
+    // useful errors without protecting anything.
+    if secret.length() >= 4 && body.contains(secret) {
+      return true
+    }
+  }
+  false
 }
 
 ///|

@@ -122,17 +122,53 @@ fn has_forbidden_header_char(text : String) -> Bool {
 fn has_credential_header(headers : Map[String, String]) -> Bool {
   for entry in headers {
     let (name, _) = entry
-    let lower = name.to_lower()
-    if lower == "authorization" ||
-      lower == "proxy-authorization" ||
-      lower == "cookie" ||
-      lower.contains("key") ||
-      lower.contains("token") ||
-      lower.contains("secret") {
+    if is_credential_header_name(name) {
       return true
     }
   }
   false
+}
+
+///|
+/// The same conservative test for one header name, reused when collecting the
+/// values an error body must not echo back.
+fn is_credential_header_name(name : String) -> Bool {
+  let lower = name.to_lower()
+  lower == "authorization" ||
+  lower == "proxy-authorization" ||
+  lower == "cookie" ||
+  lower.contains("key") ||
+  lower.contains("token") ||
+  lower.contains("secret")
+}
+
+///|
+/// Credential values this client sends, so a server echoing one verbatim can
+/// be stripped from the error the caller sees.
+fn[T] ChromaClient::credential_values(self : ChromaClient[T]) -> Array[String] {
+  let values : Array[String] = []
+  for entry in self.config.headers {
+    let (name, value) = entry
+    if is_credential_header_name(name) {
+      values.push(value)
+    }
+  }
+  // `user:pass@host` carries a credential in the endpoint itself.
+  let endpoint = self.config.endpoint.to_lower()
+  if endpoint.has_prefix("http://") || endpoint.has_prefix("https://") {
+    let scheme_length = if endpoint.has_prefix("https://") { 8 } else { 7 }
+    let rest = endpoint[scheme_length:].to_owned()
+    let authority = authority_of(rest)
+    let hostport = authority_hostport(authority)
+    if hostport != authority {
+      let userinfo = authority[:authority.length() - hostport.length() - 1]
+      match userinfo.split_once(":") {
+        Some((_, password)) => values.push(password.to_owned())
+        None => ()
+      }
+    }
+  }
+  values
 }
 
 ///|
@@ -247,12 +283,19 @@ fn[T : Transport] ChromaClient::send(
     // can raise an error this client already understands: re-raise those
     // unchanged rather than flattening them into `Transport`, which would
     // hide the status and the parsed message from the caller.
-    ChromaError::Api(_) as error => raise error
-    ChromaError::Status(_, _) as error => raise error
+    ChromaError::Api(_) as error =>
+      raise error.redact_secrets(self.credential_values())
+    ChromaError::Status(_, _) as error =>
+      raise error.redact_secrets(self.credential_values())
     ChromaError::Decode(_) as error => raise error
     ChromaError::InvalidArgument(_) as error => raise error
     ChromaError::Transport(_) as error => raise error
-    ChromaError::PartialFailure(_) as error => raise error
+    // A chunk that failed after earlier chunks were stored can wrap an
+    // Api/Status error from a retry wrapper; redact inside it too.
+    ChromaError::PartialFailure(failure) => {
+      let cause = failure.cause.redact_secrets(self.credential_values())
+      raise ChromaError::PartialFailure({ ..failure, cause, })
+    }
     error => raise ChromaError::Transport(error.to_string())
   }
   // Guard before reading the body of an error: a hostile server or proxy can
@@ -260,7 +303,9 @@ fn[T : Transport] ChromaClient::send(
   // more than a short diagnostic prefix of it.
   guard_response_body(response)
   if response.status < 200 || response.status >= 300 {
-    raise api_error(response.status, response.body)
+    raise api_error(response.status, response.body).redact_secrets(
+      self.credential_values(),
+    )
   }
   response
 }

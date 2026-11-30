@@ -36,17 +36,24 @@ async fn[T : AsyncTransport] ChromaClient::send_async(
     body: payload,
   }
   let response = self.transport.send_async(request) catch {
-    ChromaError::Api(_) as error => raise error
-    ChromaError::Status(_, _) as error => raise error
+    ChromaError::Api(_) as error =>
+      raise error.redact_secrets(self.credential_values())
+    ChromaError::Status(_, _) as error =>
+      raise error.redact_secrets(self.credential_values())
     ChromaError::Decode(_) as error => raise error
     ChromaError::InvalidArgument(_) as error => raise error
     ChromaError::Transport(_) as error => raise error
-    ChromaError::PartialFailure(_) as error => raise error
+    ChromaError::PartialFailure(failure) => {
+      let cause = failure.cause.redact_secrets(self.credential_values())
+      raise ChromaError::PartialFailure({ ..failure, cause, })
+    }
     error => raise ChromaError::Transport(error.to_string())
   }
   guard_response_body(response)
   if response.status < 200 || response.status >= 300 {
-    raise api_error(response.status, response.body)
+    raise api_error(response.status, response.body).redact_secrets(
+      self.credential_values(),
+    )
   }
   response
 }

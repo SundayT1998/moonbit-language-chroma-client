@@ -274,6 +274,24 @@ test "an oversized error body is truncated to the diagnostic cap" {
 }
 
 ///|
+test "an error body echoing a configured API key is redacted" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      400, "{\"error\":\"BadRequest\",\"message\":\"s3cr3t\"}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(
+    transport,
+    config=@chroma-client.Config::new().with_header("X-Api-Key", "s3cr3t"),
+  )
+  match try_catch(() => ignore(client.count_collections())) {
+    Status(_, text) => assert_true(!text.contains("s3cr3t"))
+    Api(error) => assert_true(!error.message.contains("s3cr3t"))
+    _ => fail("expected a server error")
+  }
+}
+
+///|
 test "header values with CR or LF are rejected before sending" {
   let client = @chroma-client.ChromaClient::new(
     @chroma-client.MemoryTransport::new(),
