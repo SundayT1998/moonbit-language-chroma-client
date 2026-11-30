@@ -102,18 +102,43 @@ pub fn QueryResult::from_json(json : Json) -> QueryResult raise ChromaError {
 pub fn QueryResult::from_query_json(
   json : Json,
 ) -> QueryResult raise ChromaError {
-  let ids = string_array(first_row(optional_array(json, "ids")))
+  let ids = string_array(first_row(optional_query_array(json, "ids")))
   let documents = optional_string_array(
-    first_row(optional_array(json, "documents")),
+    first_row(optional_query_array(json, "documents")),
   )
-  let metadatas = metadata_array(first_row(optional_array(json, "metadatas")))
+  let metadatas = metadata_array(
+    first_row(optional_query_array(json, "metadatas")),
+  )
   let distances = optional_number_array(
-    first_row(optional_array(json, "distances")),
+    first_row(optional_query_array(json, "distances")),
   )
   let embeddings = embedding_array(
-    first_row(optional_array(json, "embeddings")),
+    first_row(optional_query_array(json, "embeddings")),
   )
   pad_query_result({ ids, documents, embeddings, metadatas, distances, })
+}
+
+///|
+/// Reads an optional query column, rejecting a present field of the wrong
+/// type. The generic `optional_array` defaults a non-array to "absent", which
+/// turned `{"ids":"oops"}` into a successful empty result instead of a
+/// `Decode` error. A missing field and an explicit null still mean "no rows".
+fn optional_query_array(
+  json : Json,
+  key : String,
+) -> Array[Json] raise ChromaError {
+  match json {
+    Json::Object(fields) =>
+      match fields.get(key) {
+        Some(Json::Array(items)) => items
+        Some(Json::Null) | None => []
+        Some(_) =>
+          raise ChromaError::Decode(
+            "query response field \"" + key + "\" is not an array",
+          )
+      }
+    _ => raise ChromaError::Decode("query response is not an object")
+  }
 }
 
 ///|
@@ -202,7 +227,9 @@ fn embedding_array(values : Array[Json]) -> Array[Embedding?] raise ChromaError 
         }
         out.push(Some(decoded))
       }
-      _ => out.push(None)
+      Json::Null => out.push(None)
+      _ =>
+        raise ChromaError::Decode("embedding cell is neither an array nor null")
     }
   }
   out

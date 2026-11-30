@@ -637,6 +637,39 @@ test "wrong-typed optional cells are decode errors" {
 }
 
 ///|
+test "a wrong-typed top-level query column is a decode error" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(200, "{\"ids\":\"oops\"}"),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  assert_true(
+    try_catch(() => ignore(client.query_embeddings("c1", [[1.0]]))) is Decode(_),
+  )
+}
+
+///|
+test "a wrong-typed embedding cell is a decode error" {
+  let transport = @chroma-client.MemoryTransport::new(responses=[
+    @chroma-client.Response::json(
+      200, "{\"ids\":[[\"a\"]],\"embeddings\":[[\"bad\"]]}",
+    ),
+  ])
+  let client = @chroma-client.ChromaClient::new(transport)
+  assert_true(
+    try_catch(() => {
+      ignore(
+        client.query_embeddings(
+          "c1",
+          [[1.0]],
+          include_fields=@chroma-client.Include::all(),
+        ),
+      )
+    })
+    is Decode(_),
+  )
+}
+
+///|
 test "a 2xx with a corrupt body still counts the chunk as stored" {
   let transport = @chroma-client.MemoryTransport::new(responses=[
     @chroma-client.Response::json(200, "{}"),
