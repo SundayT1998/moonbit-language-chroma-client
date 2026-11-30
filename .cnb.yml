@@ -8,8 +8,6 @@
   docker:
     build:
       dockerfile: .cnb/Dockerfile
-      by:
-        - scripts/install-moonbit.sh
   runner:
     tags: cnb:arch:amd64
   stages:
@@ -26,8 +24,6 @@
   docker:
     build:
       dockerfile: .cnb/Dockerfile
-      by:
-        - scripts/install-moonbit.sh
   services:
     - docker
   runner:
@@ -60,8 +56,6 @@ $:
     - docker:
         build:
           dockerfile: .cnb/Dockerfile
-          by:
-            - scripts/install-moonbit.sh
       services:
         - vscode
         - docker
